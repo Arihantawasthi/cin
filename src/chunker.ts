@@ -19,12 +19,12 @@ export function chunkFile(doc: vscode.TextDocument, syms: vscode.DocumentSymbol[
     let cursor = 0;
     const addGap = (to: number) => {
         const text = doc.getText(new vscode.Range(cursor, 0, to, 0)).trim();
-        if (text) { chunks.push({ start: cursor, end: to - 1, label: 'module-level code'}) }
+        if (text) { chunks.push({ start: cursor, end: to - 1, label: 'module-level code', kind: 'Module' }); }
     };
 
     for (const s of top) {
         addGap(s.range.start.line);
-        chunks.push({ start: s.range.start.line, end: s.range.end.line, label: s.name });
+        chunks.push({ start: s.range.start.line, end: s.range.end.line, label: s.name, kind: vscode.SymbolKind[s.kind] });
         cursor = s.range.end.line + 1;
     }
     addGap(doc.lineCount);

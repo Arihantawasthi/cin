@@ -1,46 +1,23 @@
-import { esc } from './utils';
-import { Node, Row } from './types';
+import * as vscode from 'vscode';
+import { randomBytes } from 'crypto';
 
-
-export function renderNode(n: Node): string {
-	const attrs = `data-start="${n.start}" data-end="${n.end}"`;
-	const range = `<span class="range">${n.start + 1}-${n.end + 1}</span>`;
-	if (!n.children.length) {
-		return `<div class="row leaf" ${attrs}><span>${esc(n.title)}</span>${range}</div>`;
-	}
-	return `<details><summary class="row" ${attrs}><span>${esc(n.title)}</span>${range}</summary>
-		<div class="kids">${n.children.map(renderNode).join('')}</div></details>`;
-}
-
-export function renderRow(r: Row): string {
-	const title = r.error ? `⚠ ${r.chunk.label} (failed, see Output)` : (r.summary ?? `${r.chunk.label} …`);
-	return renderNode({ title, start: r.chunk.start, end: r.chunk.end, children: r.children });
-}
-
-export function page(title: string, body: string): string {
+/** Static shell; the outline itself is rendered client-side by media/outline.js from posted state. */
+export function page(webview: vscode.Webview, extensionUri: vscode.Uri): string {
+	const nonce = randomBytes(16).toString('base64');
+	const asset = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', name));
 	return `<!DOCTYPE html>
-        <html><head><meta charset="UTF-8">
-        <style>
-            body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); padding: 8px; }
-            .row { display: flex; justify-content: space-between; gap: 12px; padding: 5px 8px; cursor: pointer; border-radius: 4px; }
-            .row:hover { background: var(--vscode-list-hoverBackground); }
-            .leaf { padding-left: 22px; }
-            .range { opacity: 0.55; white-space: nowrap; }
-            .kids { margin-left: 14px; border-left: 1px solid var(--vscode-editorIndentGuide-background); }
-            summary { list-style: none; }
-            summary::-webkit-details-marker { display: none; }
-            summary::before { content: '▸'; width: 14px; flex: none; }
-            details[open] > summary::before { content: '▾'; }
-        </style></head>
-        <body>
-            <h3>${esc(title)}</h3>
-            ${body}
-            <script>
-                const vscode = acquireVsCodeApi();
-                document.addEventListener('click', e => {
-                    const el = e.target.closest('[data-start]');
-                    if (el) vscode.postMessage({ type: 'jump', start: +el.dataset.start, end: +el.dataset.end });
-                });
-            </script>
-        </body></html>`;
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta http-equiv="Content-Security-Policy"
+		content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'; img-src ${webview.cspSource} data:;">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<link rel="stylesheet" href="${asset('outline.css')}">
+	<title>Outline</title>
+</head>
+<body>
+	<div id="app"></div>
+	<script nonce="${nonce}" src="${asset('outline.js')}"></script>
+</body>
+</html>`;
 }

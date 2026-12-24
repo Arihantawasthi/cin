@@ -1,10 +1,10 @@
 import * as vscode from 'vscode';
-import { initPanel, openPanel, refresh, getCurrentDoc } from './panel';
+import { initPanel, openPanel, refresh, getCurrentDoc, updateCursor } from './panel';
 import { OutlineCache } from './cache';
 
 export function activate(context: vscode.ExtensionContext) {
 	const cache = new OutlineCache(context.globalState);
-	initPanel(cache);
+	initPanel(context, cache);
 
 	const show = (doc: vscode.TextDocument) => { openPanel(context); refresh(doc); };
 	const refreshCurrent = () => { const doc = getCurrentDoc(); if (doc) { refresh(doc); } };
@@ -23,6 +23,7 @@ export function activate(context: vscode.ExtensionContext) {
 		vscode.window.onDidChangeActiveTextEditor(ed => {
 			if (ed && ed.document.uri.scheme === 'file') { show(ed.document); }
 		}),
+		vscode.window.onDidChangeTextEditorSelection(e => updateCursor(e.textEditor)),
 		vscode.workspace.onDidSaveTextDocument(doc => {
 			if (doc === getCurrentDoc()) { refresh(doc); }
 		}),
