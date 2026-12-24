@@ -1,5 +1,26 @@
+# Build output and dependencies
 out
 dist
 node_modules
-.vscode-test/
 *.vsix
+
+# VS Code test runner downloads
+.vscode-test/
+
+# Generator boilerplate (local reference only)
+vsc-extension-quickstart.md
+
+# Environment and secrets
+.env
+.env.*
+
+# Logs and coverage
+*.log
+npm-debug.log*
+coverage/
+.nyc_output/
+
+# OS and editor clutter
+.DS_Store
+Thumbs.db
+*.swp
