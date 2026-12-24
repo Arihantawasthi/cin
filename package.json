@@ -9,22 +9,66 @@
   "categories": [
     "Other"
   ],
-  "activationEvents": ["onStartupFinished"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
       {
         "command": "cin.open",
-        "title": "Open Semantic View"
+        "title": "Open Semantic View",
+        "category": "cin"
+      },
+      {
+        "command": "cin.clearCache",
+        "title": "Clear Outline Cache",
+        "category": "cin"
       }
     ],
     "configuration": {
-      "title": "Semantic Outline",
+      "title": "cin",
       "properties": {
-        "cin.claudePath": {
+        "cin.agent": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "grok"
+          ],
+          "enumDescriptions": [
+            "Claude Code CLI (claude -p)",
+            "Grok CLI (grok -p)"
+          ],
+          "default": "claude",
+          "description": "Which agent CLI generates the outline"
+        },
+        "cin.claude.path": {
           "type": "string",
           "default": "claude",
-          "description": "Absolute path to the claude CLI"
+          "description": "Path to the claude CLI"
+        },
+        "cin.claude.model": {
+          "type": "string",
+          "default": "haiku",
+          "description": "Model passed to claude via --model (empty for the CLI default)"
+        },
+        "cin.grok.path": {
+          "type": "string",
+          "default": "grok",
+          "description": "Path to the grok CLI"
+        },
+        "cin.grok.model": {
+          "type": "string",
+          "default": "",
+          "description": "Model passed to grok via --model (empty for the CLI default)"
+        },
+        "cin.grok.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra arguments passed to grok before -p <prompt>"
         }
       }
     }
