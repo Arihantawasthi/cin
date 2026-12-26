@@ -10,3 +10,5 @@ vsc-extension-quickstart.md
 **/*.ts
 **/.vscode-test.*
 media/jsconfig.json
+docs/**
+out/test/**

@@ -3,6 +3,14 @@
   "displayName": "cin",
   "description": "Render and explain your code in a clean, natural language view alongside your editor",
   "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Arihantawasthi/cin.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Arihantawasthi/cin/issues"
+  },
+  "homepage": "https://github.com/Arihantawasthi/cin#readme",
   "engines": {
     "vscode": "^1.150.0"
   },
