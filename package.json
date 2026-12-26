@@ -2,7 +2,7 @@
   "name": "cin",
   "displayName": "cin",
   "description": "Render and explain your code in a clean, natural language view alongside your editor",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "engines": {
     "vscode": "^1.150.0"
   },
