@@ -27,7 +27,7 @@ body.vscode-high-contrast-light {
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 /* 1rem = summary text size; the whole view scales from the cin.fontSize setting. */
-html { font-size: var(--cin-font-size, 14px); }
+html { font-size: var(--cin-font-size, 16px); }
 body {
 	font-family: var(--vscode-font-family);
 	font-size: .93rem;

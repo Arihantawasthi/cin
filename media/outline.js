@@ -116,7 +116,7 @@
 	const hint = h('footer', { class: 'hint' },
 		h('span', null, kbd('↑'), kbd('↓'), ' move'),
 		h('span', null, kbd('←'), kbd('→'), ' fold'),
-		h('span', null, kbd('⏎'), ' open'),
+		h('span', null, kbd('⏎'), ' edit'),
 		h('span', null, kbd('Space'), ' peek'),
 		h('span', null, kbd('/'), ' filter'));
 	const toast = h('div', { class: 'toast', role: 'status' });
@@ -453,6 +453,14 @@
 		const toggler = t.closest('[data-toggle]');
 		if (toggler instanceof HTMLElement) { toggle(toggler.dataset.toggle); return; }
 		const item = t.closest('[data-nav]');
+		// Single click shows the code but keeps focus here so the keyboard keeps working
+		if (item) { jump(item, true); }
+	});
+
+	list.addEventListener('dblclick', e => {
+		const t = /** @type {HTMLElement} */ (e.target);
+		if (t.closest('[data-toggle]')) { return; }
+		const item = t.closest('[data-nav]');
 		if (item) { jump(item); }
 	});
 
@@ -493,6 +501,18 @@
 			e.preventDefault();
 			search.focus();
 			search.select();
+			return;
+		}
+		// Nothing in the outline focused yet (e.g. the view was just clicked): arrows enter the tree
+		const inTree = e.target instanceof Element && e.target.closest('[data-nav]');
+		if (!inTree && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+			const items = navItems();
+			if (!items.length) { return; }
+			e.preventDefault();
+			const active = list.querySelector('[data-nav].is-active');
+			focusItem(e.key === 'End' ? items[items.length - 1]
+				: e.key === 'Home' ? items[0]
+				: active instanceof HTMLElement ? active : items[0]);
 		}
 	});
 

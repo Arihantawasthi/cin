@@ -76,7 +76,7 @@ export function updateCursor(ed: vscode.TextEditor) {
 }
 
 function post() {
-	const fontSize = vscode.workspace.getConfiguration('cin').get<number>('fontSize', 14);
+	const fontSize = vscode.workspace.getConfiguration('cin').get<number>('fontSize', 16);
 	void panel?.webview.postMessage({ type: 'state', state, fontSize });
 }
 
