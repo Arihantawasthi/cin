@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { initPanel, openPanel, refresh, getCurrentDoc, updateCursor } from './panel';
+import { initPanel, openPanel, refresh, getCurrentDoc, updateCursor, repost } from './panel';
 import { OutlineCache } from './cache';
 
 export function activate(context: vscode.ExtensionContext) {
@@ -28,7 +28,8 @@ export function activate(context: vscode.ExtensionContext) {
 			if (doc === getCurrentDoc()) { refresh(doc); }
 		}),
 		vscode.workspace.onDidChangeConfiguration(e => {
-			if (e.affectsConfiguration('cin')) { refreshCurrent(); }
+			if (e.affectsConfiguration('cin.fontSize') || e.affectsConfiguration('editor.fontSize')) { repost(); }
+			if (['cin.agent', 'cin.claude', 'cin.grok'].some(k => e.affectsConfiguration(k))) { refreshCurrent(); }
 		})
 	);
 

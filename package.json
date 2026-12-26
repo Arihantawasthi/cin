@@ -29,6 +29,13 @@
     "configuration": {
       "title": "cin",
       "properties": {
+        "cin.fontSize": {
+          "type": "number",
+          "default": 14,
+          "minimum": 0,
+          "maximum": 32,
+          "markdownDescription": "Font size (px) of summaries in the outline view; all other text scales with it. Set to `0` to follow `#editor.fontSize#`."
+        },
         "cin.agent": {
           "type": "string",
           "enum": [

@@ -502,8 +502,15 @@
 		else if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); focusItem(navItems()[0]); }
 	});
 
+	/** @param {unknown} px base size from the cin.fontSize setting; 0 follows the editor font size */
+	function applyFontSize(px) {
+		const size = typeof px === 'number' && px > 0 ? `${Math.min(32, Math.max(8, px))}px` : 'var(--vscode-editor-font-size, 14px)';
+		document.documentElement.style.setProperty('--cin-font-size', size);
+	}
+
 	addEventListener('message', ({ data }) => {
 		if (data?.type === 'state') {
+			applyFontSize(data.fontSize);
 			const next = data.state;
 			const nextUri = next.file?.uri ?? null;
 			if (nextUri !== uri) {

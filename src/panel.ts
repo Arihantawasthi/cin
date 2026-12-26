@@ -76,8 +76,12 @@ export function updateCursor(ed: vscode.TextEditor) {
 }
 
 function post() {
-	void panel?.webview.postMessage({ type: 'state', state });
+	const fontSize = vscode.workspace.getConfiguration('cin').get<number>('fontSize', 14);
+	void panel?.webview.postMessage({ type: 'state', state, fontSize });
 }
+
+/** Re-sends the current state, e.g. after a display-only setting changed. */
+export function repost() { post(); }
 
 function editorFor(doc: vscode.TextDocument) {
 	return vscode.window.visibleTextEditors.find(e => e.document === doc);
