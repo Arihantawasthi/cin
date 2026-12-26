@@ -1,0 +1,12 @@
+{
+	// Webview scripts run in the browser, not Node: DOM types only.
+	"compilerOptions": {
+		"target": "ES2022",
+		"lib": ["ES2022", "DOM", "DOM.Iterable"],
+		"types": [],
+		"checkJs": true,
+		"strict": false,
+		"noEmit": true
+	},
+	"include": ["*.js"]
+}

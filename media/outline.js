@@ -63,8 +63,8 @@
 	/** @param {keyof typeof ICONS} name */
 	const icon = name => h('span', { class: 'ico', svg: ICONS[name], 'aria-hidden': 'true' });
 	/** @param {keyof typeof ICONS} name @param {string} label @param {() => void} onclick */
-	const iconButton = (name, label, onclick) =>
-		h('button', { class: 'icon-btn', title: label, 'aria-label': label, svg: ICONS[name], onclick });
+	const iconButton = (name, label, onclick) => /** @type {HTMLButtonElement} */ (
+		h('button', { class: 'icon-btn', title: label, 'aria-label': label, svg: ICONS[name], onclick }));
 	/** @param {string} type @param {Record<string, any>} [data] */
 	const post = (type, data) => vscode.postMessage({ type, ...data });
 
@@ -433,8 +433,8 @@
 	function showToast(text) {
 		toast.textContent = text;
 		toast.classList.add('show');
-		clearTimeout(toastTimer);
-		toastTimer = setTimeout(() => toast.classList.remove('show'), 1600);
+		window.clearTimeout(toastTimer);
+		toastTimer = window.setTimeout(() => toast.classList.remove('show'), 1600);
 	}
 
 	const navItems = () => /** @type {HTMLElement[]} */ ([...list.querySelectorAll('[data-nav]')]);
