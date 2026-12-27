@@ -31,7 +31,7 @@ ${STYLE}
 - "decision": title is a short question. Branch labels are one word ("yes", "no", or the case name). Omit branches that do nothing.
   A conditional early return ("if (!x) return") is ALWAYS a decision whose branch contains an "exit".
   A try/catch is a decision such as "Did it fail?" placed after the protected work, with a "yes" branch.
-- "exit": only inside a branch or as the very last node.
+- "exit": a return, a throw, or a "break" that leaves a loop. Only inside a branch or as the very last node.
 - "call": when a block's main job is calling another named function.
 - "loop": for/while/forEach or a worker pool; put the body in "flow".
 - A chunk with no branches gets 1-3 steps, or [] if it is a single statement.

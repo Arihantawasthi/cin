@@ -64,6 +64,7 @@ body:not(.graph-mode) .graph { display: none; }
 .gwhat, .ghow { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .gwhat { padding-top: .3rem; font-size: .88rem; line-height: 1.35; font-weight: 600; text-wrap: pretty; }
 .ghow { padding-top: .22rem; font-size: .78rem; line-height: 1.42; color: var(--muted); }
+.gsig { padding: .4rem 0 .1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: .74rem/1.2rem var(--mono); color: var(--muted); }
 .gerror { padding: .4rem 0; font-size: .82rem; color: var(--vscode-errorForeground); }
 .gwait { display: grid; gap: .45rem; padding: .55rem 0 .3rem; }
 .gwait .short { width: 60%; }
@@ -79,6 +80,7 @@ body:not(.graph-mode) .graph { display: none; }
 .graph .open-btn:hover, .graph .lines:hover, .graph .n .more:hover, .graph .n .go:hover { background: var(--vscode-toolbar-hoverBackground, var(--row-hover)); color: var(--fg); }
 
 .g.file > .gcard { width: 26.25rem; background: var(--bg); cursor: default; }
+.g.file > .gcard.ask { cursor: pointer; }
 .g.file .gname { color: var(--fg); }
 .vars { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .55rem; }
 .g:not(.file) .vars { margin-bottom: .1rem; }

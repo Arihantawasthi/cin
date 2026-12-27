@@ -5,8 +5,7 @@ import { Explanation, Graph } from './types';
 export const sha = (...parts: string[]) => createHash('sha256').update(parts.join('\0')).digest('hex');
 
 type ChunkEntry = Explanation & { t: number };
-/** `keys` maps each unit's id to its explanation in the chunk layer. */
-type FileEntry = { hash: string; graph: Graph; keys: Record<string, string>; t: number };
+type FileEntry = { hash: string; graph: Graph; t: number };
 
 const CHUNKS_KEY = 'cin.cache.chunks';
 const FILES_KEY = 'cin.cache.files';
@@ -16,8 +15,8 @@ const MAX_FILES = 500;
 /**
  * Two-level outline cache persisted in VS Code's globalState.
  * - chunk layer: hash of the exact prompt (+ agent fingerprint) -> chunk-relative explanation
- * - file layer:  file URI -> hash of the whole file + its graph and the chunk keys it resolved to,
- *   so an unchanged file renders without asking the language for symbols or definitions.
+ * - file layer:  file URI -> hash of the whole file + its graph (boxes and arrows, no explanations),
+ *   so an unchanged file draws without asking the language for symbols or definitions.
  */
 export class OutlineCache implements vscode.Disposable {
 	private chunks: Record<string, ChunkEntry>;
@@ -42,22 +41,16 @@ export class OutlineCache implements vscode.Disposable {
 		this.scheduleSave();
 	}
 
-	/** Returns the graph and explanations for this exact file content, or undefined if anything is missing. */
-	getFile(uri: string, hash: string): { graph: Graph; explanations: Map<string, Explanation> } | undefined {
+	/** Returns the graph for this exact file content. */
+	getFile(uri: string, hash: string): Graph | undefined {
 		const e = this.files[uri];
-		if (!e || e.hash !== hash || !e.graph) { return undefined; }
-		const explanations = new Map<string, Explanation>();
-		for (const [id, key] of Object.entries(e.keys)) {
-			const explanation = this.getChunk(key);
-			if (!explanation) { return undefined; }
-			explanations.set(id, explanation);
-		}
+		if (!e?.graph || e.hash !== hash) { return undefined; }
 		e.t = Date.now();
-		return { graph: e.graph, explanations };
+		return e.graph;
 	}
 
-	setFile(uri: string, hash: string, graph: Graph, keys: Record<string, string>) {
-		this.files[uri] = { hash, graph, keys, t: Date.now() };
+	setFile(uri: string, hash: string, graph: Graph) {
+		this.files[uri] = { hash, graph, t: Date.now() };
 		evict(this.files, MAX_FILES);
 		this.scheduleSave();
 	}

@@ -11,10 +11,11 @@
  *   post: (type: string, data?: Record<string, any>) => void,
  *   open: Record<string, boolean>,
  *   onOpenChange: () => void,
+ *   explain: (ids: string[]) => void,
  * }} deps
  */
 // eslint-disable-next-line no-unused-vars
-function createCinGraph({ host, h, icons, kindClass, post, open, onOpenChange }) {
+function createCinGraph({ host, h, icons, kindClass, post, open, onOpenChange, explain }) {
 	const FILE = '@';
 	const NS = 'http://www.w3.org/2000/svg';
 	const dagre = /** @type {any} */ (globalThis).dagre;
@@ -49,7 +50,7 @@ function createCinGraph({ host, h, icons, kindClass, post, open, onOpenChange })
 		h('button', { type: 'button', title: 'Zoom out', 'aria-label': 'Zoom out', onclick: () => zoomAt(cam.z / 1.25) }, '−'), pct,
 		h('button', { type: 'button', title: 'Zoom in', 'aria-label': 'Zoom in', onclick: () => zoomAt(cam.z * 1.25) }, '+'),
 		h('button', { type: 'button', title: 'Fit everything', onclick: () => fit() }, 'Fit')));
-	const tip = h('div', { class: 'graph-tip' }, 'Drag or scroll to move. Pinch or Ctrl/⌘ + scroll to zoom. Click a box to open it. Dashed arrows are callbacks.');
+	const tip = h('div', { class: 'graph-tip' }, 'Drag or scroll to move. Pinch or Ctrl/⌘ + scroll to zoom. Click a box to have it explained. Dashed arrows are callbacks.');
 	const cover = h('div', { class: 'graph-cover', hidden: true });
 	const view = h('div', {
 		class: 'graph-view', tabindex: 0, role: 'application',
@@ -208,6 +209,8 @@ function createCinGraph({ host, h, icons, kindClass, post, open, onOpenChange })
 			h('div', { class: 'gname', title: u.label }, h('span', { class: 'gname-text' }, u.label), h('span', { class: 'gtag' }, tag)));
 		if (row.error) {
 			card.append(h('p', { class: 'gerror', title: row.error }, 'Couldn’t explain this one'));
+		} else if (row.summary === undefined && !row.busy) {
+			if (u.signature) { card.append(h('p', { class: 'gsig', title: u.signature }, u.signature)); }
 		} else if (row.summary === undefined) {
 			card.append(h('div', { class: 'gwait', 'aria-label': 'Explaining' }, h('span', { class: 'sk' }), h('span', { class: 'sk short' }), h('span', { class: 'sk thin' }), h('span', { class: 'sk thin short' })));
 		} else {
@@ -226,18 +229,22 @@ function createCinGraph({ host, h, icons, kindClass, post, open, onOpenChange })
 			}
 			card.append(box);
 		}
-		if (!file) {
+		const ask = row.summary === undefined && !row.busy;
+		if (!file || ask) {
+			// Clicks on these buttons are handled by the card itself
 			card.append(h('div', { class: 'foot' },
+				ask ? h('button', { type: 'button', class: 'open-btn' }, h('span', { class: 'ico', svg: icons.sparkle }), row.error ? 'Try again' : 'Explain') : null,
 				row.flow?.length ? h('button', { type: 'button', class: 'open-btn', 'data-open': '' }) : null,
-				linesButton(u.start, u.end)));
+				file ? null : linesButton(u.start, u.end)));
 		}
+		card.classList.toggle('ask', ask);
 		return card;
 	}
 
 	/** Draws a function's flowchart (when open) and measures the whole box. */
 	function buildInside(id, fresh = false) {
 		const g = groups[id], opened = isOpen(id), width = g.card.offsetWidth;
-		const flow = g.row.flow || [], btn = g.card.querySelector('.open-btn');
+		const flow = g.row.flow || [], btn = g.card.querySelector('[data-open]');
 		if (btn) {
 			const n = count(flow);
 			btn.replaceChildren(h('span', { class: 'ico', svg: opened ? icons.minus : icons.plus }), opened ? 'Close' : `Open · ${n} ${n === 1 ? 'box' : 'boxes'}`);
@@ -414,6 +421,8 @@ function createCinGraph({ host, h, icons, kindClass, post, open, onOpenChange })
 	let tween = 0;
 	/** Cleared when the user moves the view themselves, so an unfinished animation doesn't pull it back. */
 	let holding = false;
+	/** The box explained last, which stays put when its answer arrives. */
+	let asked = '';
 	/** Moves every box to its new place. The box named by `hold` stays put on screen while the rest makes room. */
 	function relayout(hold = '', animate = true) {
 		lightUp(...lit);
@@ -453,8 +462,18 @@ function createCinGraph({ host, h, icons, kindClass, post, open, onOpenChange })
 		relayout(id);
 	}
 
+	/** Opens or closes a box. One that hasn't been explained is explained first, then opens by itself. */
 	function toggle(id) {
-		if (!groups[id]?.row.flow?.length) { return; }
+		const row = groups[id]?.row;
+		if (row && row.summary === undefined && !row.busy) {
+			open[openKey(id)] = true;
+			asked = id;
+			tip.hidden = true;
+			explain([id]);
+			onOpenChange();
+			return;
+		}
+		if (!row?.flow?.length) { return; }
 		reshape(id, () => { open[openKey(id)] = !isOpen(id); });
 		tip.hidden = true;
 		onOpenChange();
@@ -766,7 +785,7 @@ function createCinGraph({ host, h, icons, kindClass, post, open, onOpenChange })
 			}
 			rebuilt.push(id);
 		}
-		const hold = nearest();
+		const hold = rebuilt.includes(asked) && onScreen(asked) ? asked : nearest();
 		if (hold) { groups[hold].prevX = groups[hold].x + groups[hold].ax; }
 		rebuilt.forEach(id => buildInside(id));
 		if (changed || rebuilt.length) {
@@ -776,10 +795,15 @@ function createCinGraph({ host, h, icons, kindClass, post, open, onOpenChange })
 		}
 	}
 
+	function onScreen(id) {
+		const g = groups[id];
+		return !!g?.w && (g.y + g.h) * cam.z + cam.y > 0 && g.y * cam.z + cam.y < view.clientHeight
+			&& (g.x + g.w) * cam.z + cam.x > 0 && g.x * cam.z + cam.x < view.clientWidth;
+	}
+
 	/** The box that should stay still when explanations arrive: the file while it is on screen, else whatever is in the middle. */
 	function nearest() {
-		const top = groups[FILE];
-		if (top?.w && (top.y + top.h) * cam.z + cam.y > 0 && top.y * cam.z + cam.y < view.clientHeight) { return FILE; }
+		if (onScreen(FILE)) { return FILE; }
 		const cx = (view.clientWidth / 2 - cam.x) / cam.z, cy = (view.clientHeight / 2 - cam.y) / cam.z;
 		let best = '', far = Infinity;
 		for (const id in groups) {

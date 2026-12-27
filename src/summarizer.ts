@@ -4,7 +4,6 @@ import { OutlineCache, sha } from './cache';
 import { buildContainerPrompt, buildPrompt, parseOutline, shiftFlow, PROMPT_VERSION } from './outline';
 import { Explanation, FILE_ID, Unit, Var } from './types';
 
-export type Explained = Explanation & { key: string; cached: boolean };
 export type Prompt = { text: string; key: string; lineCount: number };
 
 /**
@@ -15,8 +14,11 @@ export function chunkKey(agent: Agent, prompt: string) {
 	return sha(agent.fingerprint, String(PROMPT_VERSION), prompt);
 }
 
-export function fileHash(agent: Agent, text: string) {
-	return sha(agent.fingerprint, String(PROMPT_VERSION), text);
+/** Bump whenever boxes or arrows are worked out differently, so stored graphs are redrawn. */
+const GRAPH_VERSION = 1;
+
+export function fileHash(text: string) {
+	return sha('graph', String(GRAPH_VERSION), text);
 }
 
 export function promptFor(doc: vscode.TextDocument, u: Unit, units: Unit[], vars: Var[], agent: Agent): Prompt {
@@ -34,17 +36,15 @@ export function promptFor(doc: vscode.TextDocument, u: Unit, units: Unit[], vars
 	return { text, key: chunkKey(agent, text), lineCount };
 }
 
-/** Cache lookup only, so cached units can be shown before any agent work starts. */
-export function cachedUnit(u: Unit, p: Prompt, cache: OutlineCache): Explained | undefined {
+/** What is already known about a unit. Never contacts the agent. */
+export function cachedUnit(u: Unit, p: Prompt, cache: OutlineCache): Explanation | undefined {
 	const e = cache.getChunk(p.key);
-	return e && { ...e, flow: shiftFlow(e.flow, u.start), key: p.key, cached: true };
+	return e && { ...e, flow: shiftFlow(e.flow, u.start) };
 }
 
-export async function explainUnit(u: Unit, p: Prompt, agent: Agent, cache: OutlineCache, force = false): Promise<Explained> {
-	const hit = force ? undefined : cachedUnit(u, p, cache);
-	if (hit) { return hit; }
+/** Asks the agent about one unit and stores the answer. This is the only place code leaves the editor. */
+export async function explainUnit(u: Unit, p: Prompt, agent: Agent, cache: OutlineCache): Promise<void> {
 	const e = parseOutline(await agent.complete(p.text), p.lineCount, u.label);
 	if (u.container) { e.flow = []; }
 	cache.setChunk(p.key, e);
-	return { ...e, flow: shiftFlow(e.flow, u.start), key: p.key, cached: false };
 }

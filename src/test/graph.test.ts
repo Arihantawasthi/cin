@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { bareName, buildStructure, getSymbols, isSignificant } from '../chunker';
-import { entryLinks, findLinks } from '../links';
+import { entryLinks, findLinks, maskLine } from '../links';
 import { FILE_ID, Link, Unit } from '../types';
 
 async function graphOf(doc: vscode.TextDocument) {
@@ -68,18 +68,37 @@ main();
 
 	test('falls back to matching names when the language has no definitions', async () => {
 		const doc = await vscode.workspace.openTextDocument({ content: 'a() {\n  b(1)\n  x.b(2)\n  "b(3)"\n}\nb() {\n}\n' });
-		const u = (id: string, start: number, end: number): Unit => ({ id, label: id, name: id, nameLine: start, nameChar: 0, kind: 'Function', start, end, parent: FILE_ID, container: false, exported: false });
+		const u = (id: string, start: number, end: number): Unit => ({ id, label: id, name: id, nameLine: start, nameChar: 0, kind: 'Function', start, end, parent: FILE_ID, container: false, exported: false, signature: '' });
 		const { links, complete } = await findLinks(doc, [{ ...u(FILE_ID, 0, 6), name: '', parent: '', container: true }, u('a', 0, 4), u('b', 5, 6)], []);
 		assert.strictEqual(complete, false);
 		assert.deepStrictEqual(links.find(l => l.from === 'a'), { from: 'a', to: 'b', kind: 'call', lines: [1] });
 	});
 
 	test('loops with no way in still hang off the file, and wide rows wrap', () => {
-		const u = (id: string): Unit => ({ id, label: id, name: id, nameLine: 0, nameChar: 0, kind: 'Function', start: 0, end: 0, parent: id === FILE_ID ? '' : FILE_ID, container: id === FILE_ID, exported: false });
+		const u = (id: string): Unit => ({ id, label: id, name: id, nameLine: 0, nameChar: 0, kind: 'Function', start: 0, end: 0, parent: id === FILE_ID ? '' : FILE_ID, container: id === FILE_ID, exported: false, signature: '' });
 		const call = (from: string, to: string): Link => ({ from, to, kind: 'call', lines: [0] });
 		assert.deepStrictEqual(entries(entryLinks([u(FILE_ID), u('a'), u('b'), u('c')], [call('a', 'b'), call('b', 'a')])), ['@/a', '@/c']);
 		const many = entryLinks([u(FILE_ID), ...Array.from({ length: 40 }, (_, i) => u(`f${i}`))], []);
 		assert.strictEqual(Math.max(...many.map(l => l.row ?? 0)), 4);
+	});
+
+	test('go: methods sit under their type, and bodyless interface methods are left out', async () => {
+		const doc = await vscode.workspace.openTextDocument({ content: 'package a\n\nvar (\n\tx = 1\n)\n\ntype P interface {\n\tDo(m map[string]interface{}) error\n}\n\ntype S struct {\n\tn int\n}\n\nfunc (s *S) Save() {\n\ts.n++\n}\n\nfunc (o *Other) Run() {\n}\n' });
+		const K = vscode.SymbolKind;
+		const sym = (name: string, kind: vscode.SymbolKind, from: number, to: number, children: any[] = []) =>
+			({ name, kind, range: new vscode.Range(from, 0, to, 99), selectionRange: new vscode.Range(from, 0, from, 1), children });
+		const { units, vars } = buildStructure(doc, [
+			sym('x', K.Variable, 3, 3), sym('P', K.Interface, 6, 8, [sym('Do', K.Method, 7, 7)]), sym('S', K.Struct, 10, 12, [sym('n', K.Field, 11, 11)]),
+			sym('(*S).Save', K.Method, 14, 16), sym('(*Other).Run', K.Method, 18, 19),
+		]);
+		assert.deepStrictEqual(units.map(u => [u.id, u.parent]), [[FILE_ID, ''], ['S', FILE_ID], ['S.Save', 'S'], ['Other.Run', FILE_ID]]);
+		assert.deepStrictEqual(vars.map(v => [v.name, v.parent]), [['x', FILE_ID], ['P', FILE_ID], ['n', 'S']]);
+	});
+
+	test('masks comments and strings but not pointers', () => {
+		const kept = (l: string) => maskLine(l, false).trim();
+		assert.deepStrictEqual(['*into = f()', '--n; f()', '/* a */ f()', ' * f()', '// f()', ' */', 'g("f()") // f()'].map(kept),
+			['*into = f()', '--n; f()', 'f()', '', '', '', 'g(     )']);
 	});
 
 	test('reads names and tells code from imports', () => {

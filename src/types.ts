@@ -32,6 +32,8 @@ export type Unit = {
 	/** Classes, namespaces and the file hold other units instead of a flowchart. */
 	container: boolean;
 	exported: boolean;
+	/** The line that declares it, shown until it has been explained. */
+	signature: string;
 };
 
 /** A variable, field or type. Shown as a chip on its class or file. */
@@ -49,4 +51,5 @@ export type Link = {
 };
 
 export type Graph = { units: Unit[]; vars: Var[]; links: Link[] };
-export type Row = { unit: Unit; error?: string; cached?: boolean } & Partial<Explanation>;
+/** A unit with whatever is known about it: explained, being explained (`busy`), failed, or none of these yet. */
+export type Row = { unit: Unit; busy?: boolean; error?: string } & Partial<Explanation>;

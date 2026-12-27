@@ -17,7 +17,8 @@ function ownerOf(units: Unit[]): (line: number) => Unit | undefined {
 /** Blanks out strings and comments (roughly, for any language) while keeping columns. */
 export function maskLine(line: string, hashComments: boolean): string {
 	const blank = (s: string) => ' '.repeat(s.length);
-	if (/^\s*(\/?\*|\/\/|--)/.test(line) || (hashComments && /^\s*#/.test(line))) { return blank(line); }
+	// A leading `*` or `--` is only a comment with a space after it: `*p = f()` and `--n` are code
+	if (/^\s*(\/\/|\/\*(?!.*\*\/)|\*(\s|\/|$)|--\s)/.test(line) || (hashComments && /^\s*#/.test(line))) { return blank(line); }
 	const out = line.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*.*?\*\//g, blank).replace(/\/\/.*$/, blank);
 	return hashComments ? out.replace(/#.*$/, blank) : out;
 }

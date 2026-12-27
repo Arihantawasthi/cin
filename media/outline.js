@@ -103,7 +103,8 @@
 	const fileName = h('div', { class: 'file-name' });
 	const fileDir = h('div', { class: 'file-dir' });
 	const btnRefresh = iconButton('refresh', 'Refresh', () => post('refresh'));
-	const btnRegen = iconButton('sparkle', 'Regenerate (ignore cache)', () => post('regenerate'));
+	const btnRegen = iconButton('sparkle', 'Explain again (replaces the saved explanations)', () => post('regenerate'));
+	const btnExplain = /** @type {HTMLButtonElement} */ (h('button', { class: 'text-btn primary', onclick: () => post(state.units.some(r => r.busy) ? 'stop' : 'explain') }));
 	const btnFold = /** @type {HTMLButtonElement} */ (h('button', { class: 'text-btn', onclick: toggleAll }, 'Open all'));
 	const btnCopy = iconButton('copy', 'Copy outline as Markdown', copyMarkdown);
 	const search = /** @type {HTMLInputElement} */ (h('input', {
@@ -117,7 +118,7 @@
 	const progress = h('div', { class: 'progress' }, progressBar);
 	const btnGraph = iconButton('graph', 'Graph view', () => chooseMode('graph'));
 	const btnList = iconButton('list', 'List view', () => chooseMode('list'));
-	const actions = h('div', { class: 'actions' }, btnFold, btnRefresh, btnRegen, btnCopy,
+	const actions = h('div', { class: 'actions' }, btnExplain, btnFold, btnRefresh, btnRegen, btnCopy,
 		h('div', { class: 'switch', role: 'group', 'aria-label': 'View' }, btnGraph, btnList));
 	const searchBox = h('div', { class: 'search' }, icon('search'), search, searchCount, searchClear);
 	const header = h('header', { class: 'top' },
@@ -140,6 +141,7 @@
 	/** @type {HTMLElement} */ (document.getElementById('app')).append(header, banner, list, hint, graphHost, toast);
 	const graph = createCinGraph({
 		host: graphHost, h, icons: ICONS, post, open: graphOpen, onOpenChange: () => { persist(); renderHeader(); },
+		explain: ids => post('explain', { ids }),
 		kindClass: kind => `k-${KINDS[kind]?.[1] ?? 'default'}`,
 	});
 	searchClear.hidden = true;
@@ -251,10 +253,10 @@
 	function renderGraph() {
 		const empty = !state.units.length;
 		if (!state.file) {
-			graph.message(emptyState('Open a file to see it explained', 'The graph follows your active editor. Click any box to open its flowchart.'));
+			graph.message(emptyState('Open a file to see it explained', 'The graph follows your active editor. Click any box to have it explained.'));
 		} else if (empty && state.phase === 'done') {
 			graph.message(emptyState('Nothing to explain', 'This file has no code to explain yet.'));
-		} else if (empty && (state.phase === 'indexing' || state.phase === 'summarizing')) {
+		} else if (empty && state.phase === 'indexing') {
 			graph.message(emptyState('Reading structure…', 'Finding the functions in this file and who calls whom.'));
 		} else {
 			graph.message(null);
@@ -282,34 +284,38 @@
 		}
 
 		const total = rows.length;
-		const done = rows.filter(r => r.summary !== undefined || r.error).length;
+		const done = rows.filter(r => r.summary !== undefined).length;
 		const failed = rows.filter(r => r.error).length;
-		const cached = rows.filter(r => r.cached).length;
-		const running = state.phase === 'indexing' || state.phase === 'summarizing';
+		const busy = rows.filter(r => r.busy).length;
 		const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 		let cls = '', parts = [];
 		if (!f) { parts = []; }
 		else if (state.phase === 'indexing') { parts = [h('span', { class: 'spinner' }), 'Reading structure…']; }
-		else if (state.phase === 'summarizing') { parts = [h('span', { class: 'spinner' }), `Explaining · ${done} of ${total}`]; }
+		else if (busy) { parts = [h('span', { class: 'spinner' }), `Explaining · ${busy} left`]; }
 		else if (state.phase === 'error' || failed) { cls = 'bad'; parts = [icon('warning'), failed ? `${failed} of ${plural(total, 'block')} failed` : 'Outline failed']; }
 		else if (state.phase === 'done') {
+			const boxes = rows.filter(r => !r.unit.container), told = boxes.filter(r => r.summary !== undefined).length;
 			cls = 'ok';
-			const note = state.fromCache ? 'from cache' : cached ? `${cached} cached` : 'fresh';
-			parts = [icon('check'), `${plural(rows.filter(r => !r.unit.container).length, 'block')} · ${note}`];
+			parts = [told ? icon('check') : '', `${plural(boxes.length, 'block')} · ${told === boxes.length ? 'all explained' : told ? `${told} explained` : 'none explained yet'}`];
 		}
 		status.className = `status ${cls}`;
 		status.replaceChildren(...parts);
 
-		progress.classList.toggle('active', running);
-		progress.classList.toggle('indeterminate', state.phase === 'indexing' || !total);
-		progressBar.style.width = total ? `${Math.max(4, (done / total) * 100)}%` : '0%';
+		progress.classList.toggle('active', state.phase === 'indexing' || busy > 0);
+		progress.classList.toggle('indeterminate', state.phase === 'indexing');
+		progressBar.style.width = busy ? `${Math.max(4, done / (done + busy) * 100)}%` : '0%';
+
+		const waiting = total - done - busy;
+		btnExplain.hidden = !busy && !waiting;
+		btnExplain.textContent = busy ? 'Stop' : 'Explain all';
+		btnExplain.title = busy ? 'Drop the boxes still waiting' : `Sends the code of ${plural(waiting, 'box').replace('boxs', 'boxes')} to ${a?.id ?? 'the agent'}`;
 
 		const inGraph = mode === 'graph';
 		btnFold.textContent = (inGraph ? graph.anyOpen() : anyBlockOpen()) ? 'Close all' : 'Open all';
 		btnFold.disabled = inGraph ? !graph.canOpen() : !foldables().length;
 		btnRefresh.disabled = !f;
-		btnRegen.disabled = !f || running;
+		btnRegen.disabled = !done || busy > 0;
 		btnCopy.disabled = !rows.some(r => r.summary);
 		hint.hidden = !rows.length;
 	}
@@ -326,7 +332,7 @@
 			h('div', { class: 'banner-title' }, title),
 			h('div', { class: 'banner-msg', title: msg }, msg),
 			h('div', { class: 'banner-actions' },
-				h('button', { class: 'btn primary', onclick: () => post('refresh') }, 'Retry'),
+				h('button', { class: 'btn primary', onclick: () => (state.error ? post('refresh') : post('explain', { ids: failed.map(r => r.unit.id) })) }, 'Retry'),
 				h('button', { class: 'btn', onclick: () => post('openSettings') }, 'Agent settings'))));
 	}
 
@@ -353,7 +359,7 @@
 		if (!state.file) {
 			list.replaceChildren(emptyState('Open a file to see it explained',
 				'The outline follows your active editor. Click any block to jump straight to its code.'));
-		} else if (!state.rows.length && (state.phase === 'indexing' || state.phase === 'summarizing')) {
+		} else if (!state.rows.length && state.phase === 'indexing') {
 			list.replaceChildren(ghostCard(0), ghostCard(1), ghostCard(2));
 		} else if (!state.rows.length && state.phase === 'done') {
 			list.replaceChildren(emptyState('Nothing to outline', 'This file has no code to summarize yet.'));
@@ -378,7 +384,7 @@
 
 	function card(row, key, index, q) {
 		const c = row.chunk;
-		const phase = row.error ? 'error' : row.summary !== undefined ? 'done' : 'pending';
+		const phase = row.error ? 'error' : row.summary !== undefined ? 'done' : row.busy ? 'pending' : 'idle';
 		const [glyph, kind] = KINDS[c.kind] || ['•', 'default'];
 		const selfMatch = !!q && (has(c.label, q) || has(row.summary, q) || has(row.how, q));
 		if (q && !selfMatch && !row.children.some(n => nodeMatches(n, q))) { return null; }
@@ -391,9 +397,13 @@
 		let body;
 		if (phase === 'pending') {
 			revealed.delete(key);
-			body = h('div', { class: 'skeleton', 'aria-label': 'Summarizing' }, h('span', { class: 'sk' }), h('span', { class: 'sk short' }));
+			body = h('div', { class: 'skeleton', 'aria-label': 'Explaining' }, h('span', { class: 'sk' }), h('span', { class: 'sk short' }));
 		} else if (phase === 'error') {
 			body = h('div', { class: 'card-error' }, icon('warning'), 'Couldn’t explain this block');
+		} else if (phase === 'idle') {
+			revealed.delete(key);
+			body = h('div', { class: 'not-yet' }, h('code', { class: 'signature' }, c.signature),
+				h('button', { class: 'text-btn', onclick: e => { e.stopPropagation(); post('explain', { ids: [c.id] }); } }, 'Explain'));
 		} else {
 			body = h('div', null, h('p', { class: 'summary' }, hl(row.summary, q)), row.how ? h('p', { class: 'how' }, hl(row.how, q)) : null);
 		}
@@ -627,7 +637,7 @@
 			state = {
 				...next,
 				units: next.rows,
-				rows: next.rows.filter(r => r.unit.id !== '@').map(r => ({ chunk: r.unit, summary: r.summary, how: r.how, children: toBlocks(r.flow), error: r.error, cached: r.cached })),
+				rows: next.rows.filter(r => r.unit.id !== '@').map(r => ({ chunk: r.unit, summary: r.summary, how: r.how, children: toBlocks(r.flow), error: r.error, busy: r.busy })),
 			};
 			if (next.cursor !== undefined) { cursor = next.cursor; }
 			render();

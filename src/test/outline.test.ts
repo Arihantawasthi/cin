@@ -5,13 +5,13 @@ import { unwrapClaude } from '../agents/claude';
 import { unwrapGrok } from '../agents/grok';
 import { Agent } from '../agents';
 import { OutlineCache } from '../cache';
-import { chunkKey, explainUnit, promptFor } from '../summarizer';
+import { cachedUnit, chunkKey, explainUnit, promptFor } from '../summarizer';
 import { FILE_ID, Unit } from '../types';
 
 const reply = '{"summary":"Adds numbers","how":"Loops and sums.","flow":[{"kind":"loop","title":"Sum","start":1,"end":2,"flow":[]}]}';
 
 const unit = (start: number, end: number, label = 'add'): Unit => ({
-	id: label, label, name: label, nameLine: start, nameChar: 9, kind: 'Function', start, end, parent: FILE_ID, container: false, exported: false,
+	id: label, label, name: label, nameLine: start, nameChar: 9, kind: 'Function', start, end, parent: FILE_ID, container: false, exported: false, signature: '',
 });
 
 class MemoryMemento implements vscode.Memento {
@@ -87,15 +87,16 @@ suite('chunk cache', () => {
 
 		const run = async (content: string, u: Unit) => {
 			const doc = await vscode.workspace.openTextDocument({ content });
-			return explainUnit(u, promptFor(doc, u, [u], [], agent), agent, cache);
+			const p = promptFor(doc, u, [u], [], agent);
+			if (!cachedUnit(u, p, cache)) { await explainUnit(u, p, agent, cache); }
+			return cachedUnit(u, p, cache);
 		};
 		const r1 = await run(code, unit(0, 4));
 		const r2 = await run('\n\n\n' + code, unit(3, 7));
 
 		assert.strictEqual(agent.calls, 1);
-		assert.strictEqual(r1.key, r2.key);
-		assert.deepStrictEqual(r1.flow.map(c => [c.start, c.end]), [[1, 2]]);
-		assert.deepStrictEqual(r2.flow.map(c => [c.start, c.end]), [[4, 5]]);
+		assert.deepStrictEqual(r1?.flow.map(c => [c.start, c.end]), [[1, 2]]);
+		assert.deepStrictEqual(r2?.flow.map(c => [c.start, c.end]), [[4, 5]]);
 	});
 
 	test('editing a function body leaves the file box cached', async () => {
@@ -113,14 +114,13 @@ suite('chunk cache', () => {
 		const memento = new MemoryMemento();
 		const cache = new OutlineCache(memento);
 		cache.setChunk('k1', { summary: 's', how: 'h', flow: [] });
-		cache.setFile('file:///a.ts', 'h1', { units: [unit(0, 3, 'x')], vars: [], links: [] }, { x: 'k1' });
+		cache.setFile('file:///a.ts', 'h1', { units: [unit(0, 3, 'x')], vars: [], links: [] });
 		await cache.flush();
 
 		const reloaded = new OutlineCache(memento);
 		assert.strictEqual(reloaded.getFile('file:///a.ts', 'h2'), undefined);
-		const hit = reloaded.getFile('file:///a.ts', 'h1');
-		assert.strictEqual(hit?.explanations.get('x')?.summary, 's');
-		assert.strictEqual(hit?.graph.units[0].label, 'x');
+		assert.strictEqual(reloaded.getFile('file:///a.ts', 'h1')?.units[0].label, 'x');
+		assert.strictEqual(reloaded.getChunk('k1')?.summary, 's');
 		reloaded.dispose();
 		cache.dispose();
 	});

@@ -9,10 +9,10 @@ suite('extension', function () {
 	this.timeout(60_000);
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cin-test-'));
 	const log = path.join(dir, 'calls.log'), cli = path.join(dir, 'claude.js'), file = path.join(dir, 'sample.ts');
-	const calls = () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
+	const calls = (): string[] => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
 	const config = () => vscode.workspace.getConfiguration('cin');
 	const settled = async (n: number) => {
-		for (let i = 0; i < 100 && calls().length < n; i++) { await new Promise(r => setTimeout(r, 200)); }
+		for (let i = 0; i < 40 && calls().length < n; i++) { await new Promise(r => setTimeout(r, 200)); }
 		await new Promise(r => setTimeout(r, 1500)); // long enough to notice calls that shouldn't happen
 		return calls().sort();
 	};
@@ -36,22 +36,46 @@ process.stdin.on('data', d => p += d).on('end', () => {
 		fs.rmSync(dir, { recursive: true, force: true });
 	});
 
-	test('explains each box once, then only what changed', async () => {
-		const doc = await vscode.workspace.openTextDocument(file);
+	const panels = () => vscode.window.tabGroups.all.flatMap(g => g.tabs).filter(t => t.label.startsWith('Outline'));
+	const show = async (f: string) => {
+		const doc = await vscode.workspace.openTextDocument(f);
 		await vscode.window.showTextDocument(doc, vscode.ViewColumn.One);
-		assert.deepStrictEqual(await settled(3), ['a', 'b', 'sample.ts']);
-		assert.ok(vscode.window.tabGroups.all.some(g => g.tabs.some(t => t.label === 'Outline · sample.ts')), 'the graph panel should be open');
+		return doc;
+	};
 
-		// Editing one body and saving asks about that function only
+	test('sends nothing until asked, then only what is missing', async () => {
+		const doc = await show(file);
+		await settled(1);
+		assert.strictEqual(panels().length, 0, 'opening a file should not open the panel');
+
+		await vscode.commands.executeCommand('cin.open');
+		assert.deepStrictEqual(await settled(1), [], 'drawing the graph should not call the agent');
+		assert.deepStrictEqual(panels().map(t => t.label), ['Outline · sample.ts']);
+
+		await vscode.commands.executeCommand('cin.explainFile');
+		assert.deepStrictEqual(await settled(3), ['a', 'b', 'sample.ts']);
+
+		// Saving an edit asks nothing by itself; asking again only covers the edited function
 		const edit = new vscode.WorkspaceEdit();
 		edit.replace(doc.uri, new vscode.Range(4, 0, 4, 10), '\treturn 2;');
 		await vscode.workspace.applyEdit(edit);
 		await doc.save();
+		assert.strictEqual((await settled(4)).length, 3);
+		await vscode.commands.executeCommand('cin.explainFile');
 		assert.deepStrictEqual(await settled(4), ['a', 'b', 'b', 'sample.ts']);
+	});
 
-		// Saving again without changes asks nothing
-		await doc.save();
-		await vscode.commands.executeCommand('cin.open');
-		assert.strictEqual((await settled(4)).length, 4);
+	test('follows the editor while open and stays closed once closed', async () => {
+		const other = path.join(dir, 'other.ts');
+		fs.writeFileSync(other, 'export function c() {\n\treturn 3;\n}\n');
+		await show(other);
+		await new Promise(r => setTimeout(r, 1500));
+		assert.deepStrictEqual(panels().map(t => t.label), ['Outline · other.ts']);
+
+		await vscode.window.tabGroups.close(panels());
+		await show(file);
+		await new Promise(r => setTimeout(r, 1000));
+		assert.strictEqual(panels().length, 0);
+		assert.strictEqual(calls().length, 4, 'switching files should not call the agent');
 	});
 });

@@ -34,6 +34,24 @@ export function bareName(name: string): string {
 	return /([\p{L}\p{N}_$]+)[^\p{L}\p{N}_$]*$/u.exec(name.replace(/\([^()]*\)\s*$/, ''))?.[1] ?? '';
 }
 
+/** Go lists methods beside their type, as `(*Store).Save`. Moves them inside it, like methods of a class. */
+function groupReceivers(symbols: Sym[]): Sym[] {
+	const types = new Map(symbols.filter(s => !FUNCTIONS.has(s.kind)).map(s => [s.name, { ...s, children: [...s.children] }]));
+	const out: Sym[] = [];
+	for (const s of symbols) {
+		const [, type, method] = FUNCTIONS.has(s.kind) ? /^\(\*?(\w+)(?:\[.*\])?\)\.(\w+)$/.exec(s.name) ?? [] : [];
+		const owner = type && types.get(type);
+		if (owner) {
+			owner.children.push({ ...s, name: method });
+			// Named non-struct types can have methods too
+			if (!CONTAINERS.has(owner.kind)) { owner.kind = K.Class; }
+		} else {
+			out.push(type ? { ...s, name: `${type}.${method}` } : types.get(s.name) ?? s);
+		}
+	}
+	return out;
+}
+
 /** Whether top-level code does something, beyond imports, comments and stray brackets. */
 export function isSignificant(text: string): boolean {
 	return text
@@ -42,7 +60,7 @@ export function isSignificant(text: string): boolean {
 		.replace(/^[ \t]*from\s+\S+\s+import\s+(\([\s\S]*?\)|.*)$/gm, '')
 		.replace(/^[ \t]*(import|use|export)\s*[({][\s\S]*?[)}];?/gm, '')
 		.split('\n')
-		.some(l => !/^\s*(\/\/|#|--|;|\*|%|(import|from|using|package|use|mod|namespace|module)\b|['"]use \w+['"]|[\s{}()[\];,]*$)/.test(l));
+		.some(l => !/^\s*(\/\/|#|--|;|\*|%|(import|from|using|package|use|mod|namespace|module)\b|['"]use \w+['"]|(var|const|type)\s*\($|[\s{}()[\];,]*$)/.test(l));
 }
 
 /** Splits a file into the boxes (units) and chips (vars) of its graph. */
@@ -56,8 +74,9 @@ export function buildStructure(doc: vscode.TextDocument, symbols: Sym[]): { unit
 		seen.set(label, n);
 		const unit: Unit = {
 			id: n > 1 ? `${label}#${n}` : label, label, name: '', nameLine: start, nameChar: 0, kind, start, end, parent,
-			container: false, exported: /^\s*(export|pub|public)\b/.test(doc.lineAt(start).text), ...more,
+			container: false, exported: /^\s*(export|pub|public)\b/.test(doc.lineAt(start).text), signature: '', ...more,
 		};
+		unit.signature = doc.lineAt(unit.nameLine).text.trim().slice(0, 160);
 		units.push(unit);
 		return unit;
 	};
@@ -65,7 +84,7 @@ export function buildStructure(doc: vscode.TextDocument, symbols: Sym[]): { unit
 	const hasFunctions = (s: Sym): boolean => s.children.some(c =>
 		FUNCTIONS.has(c.kind)
 			// Interface methods without a body have nothing to explain
-			? s.kind !== K.Interface || /[{]/.test(text(c.range.start.line, c.range.end.line))
+			? s.kind !== K.Interface || text(c.range.start.line, c.range.end.line).replace(/\b(interface|struct)\s*\{\s*\}/g, '').includes('{')
 			: CONTAINERS.has(c.kind) && hasFunctions(c));
 
 	const visit = (list: Sym[], parent: string, prefix: string) => {
@@ -89,7 +108,7 @@ export function buildStructure(doc: vscode.TextDocument, symbols: Sym[]): { unit
 			else { vars.push({ name: s.name, type: type || CONTAINERS.has(s.kind), start, end, parent, users: [] }); }
 		}
 	};
-	visit(symbols, FILE_ID, '');
+	visit(groupReceivers(symbols), FILE_ID, '');
 
 	// Code between top-level symbols
 	let cursor = 0;
@@ -110,7 +129,7 @@ export function buildStructure(doc: vscode.TextDocument, symbols: Sym[]): { unit
 		const name = doc.uri.path.split('/').pop() ?? 'file';
 		units.unshift({
 			id: FILE_ID, label: name, name: '', nameLine: 0, nameChar: 0, kind: 'File',
-			start: 0, end: doc.lineCount - 1, parent: '', container: true, exported: false,
+			start: 0, end: doc.lineCount - 1, parent: '', container: true, exported: false, signature: '',
 		});
 	}
 	return { units, vars };
