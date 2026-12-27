@@ -1,0 +1,167 @@
+/* Graph view. Loaded after outline.css and built from the same theme variables. */
+
+body.graph-mode { overflow: hidden; }
+body.graph-mode #app { display: flex; flex-direction: column; height: 100vh; }
+body.graph-mode .list, body.graph-mode .hint { display: none; }
+body:not(.graph-mode) .graph { display: none; }
+.graph { flex: 1; min-height: 0; }
+
+.graph {
+	--card: color-mix(in srgb, var(--fg) 5%, var(--bg));
+	--frame: color-mix(in srgb, var(--fg) 2.2%, var(--bg));
+	--outline: color-mix(in srgb, var(--fg) 17%, var(--bg));
+	--edge: color-mix(in srgb, var(--fg) 34%, var(--bg));
+	--decision: var(--vscode-charts-yellow, #cca700);
+	--loop: var(--vscode-charts-purple, #b180d7);
+	--call: var(--vscode-charts-blue, #3794ff);
+}
+.graph p { margin: 0; }
+.graph svg { stroke-width: 1.5; }
+.graph .ico svg { width: .875rem; height: .875rem; }
+
+.graph-view {
+	position: relative;
+	height: 100%;
+	overflow: hidden;
+	outline: none;
+	touch-action: none;
+	user-select: none;
+	cursor: grab;
+	background: var(--bg) radial-gradient(color-mix(in srgb, var(--fg) 11%, var(--bg)) 1px, transparent 1.2px);
+}
+.graph-view:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.graph-view.drag { cursor: grabbing; }
+.world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.edges, .kids > svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+
+.e { stroke: var(--edge); stroke-width: 2; transition: opacity .15s, stroke .15s; }
+.e.ref { stroke-dasharray: 6 5; }
+.e.on { stroke: var(--accent); stroke-width: 2.6; }
+.lit .e:not(.on) { opacity: .3; }
+
+/* ── A unit: its card, and its flowchart once opened ──── */
+
+.g { position: absolute; left: 0; top: 0; border-radius: 12px; transition: opacity .15s; }
+.g.open { background: var(--frame); box-shadow: inset 0 0 0 1px var(--border); }
+.g.dim { opacity: .25; }
+.gcard {
+	position: absolute;
+	top: 0;
+	width: 18.75rem;
+	padding: .7rem .8rem .55rem;
+	border: 1px solid var(--outline);
+	border-radius: 10px;
+	background: var(--card);
+	cursor: pointer;
+}
+.gcard:hover { border-color: color-mix(in srgb, var(--fg) 38%, var(--bg)); }
+.g.here > .gcard { border-color: color-mix(in srgb, var(--accent) 75%, var(--bg)); }
+.g.on > .gcard, .g.ping > .gcard { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.g.uses > .gcard { border-color: var(--vscode-symbolIcon-variableForeground, var(--accent)); }
+.gname { display: flex; align-items: baseline; gap: .5rem; font: 600 .78rem/1.15rem var(--mono); color: var(--k, var(--fg)); }
+.gname-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gtag { flex: none; margin-left: auto; font: 400 .7rem/1rem var(--vscode-font-family); color: var(--muted); }
+.gwhat, .ghow { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.gwhat { padding-top: .3rem; font-size: .88rem; line-height: 1.35; font-weight: 600; text-wrap: pretty; }
+.ghow { padding-top: .22rem; font-size: .78rem; line-height: 1.42; color: var(--muted); }
+.gerror { padding: .4rem 0; font-size: .82rem; color: var(--vscode-errorForeground); }
+.gwait { display: grid; gap: .45rem; padding: .55rem 0 .3rem; }
+.gwait .short { width: 60%; }
+.gwait .thin { height: 6px; }
+.foot { display: flex; align-items: center; min-height: 1.4rem; margin-top: .4rem; }
+
+.graph button { cursor: pointer; }
+.graph button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.open-btn { display: flex; align-items: center; gap: .3rem; margin-left: -.3rem; padding: .1rem .4rem .1rem .25rem; border: 0; border-radius: 4px; background: none; font-size: .75rem; }
+.graph .open-btn { color: var(--vscode-textLink-foreground, var(--accent)); }
+.lines { margin-left: auto; padding: .1rem .25rem; border: 0; border-radius: 4px; background: none; font-size: .72rem; font-weight: 400; font-variant-numeric: tabular-nums; }
+.graph .lines { color: var(--muted); }
+.graph .open-btn:hover, .graph .lines:hover, .graph .n .more:hover, .graph .n .go:hover { background: var(--vscode-toolbar-hoverBackground, var(--row-hover)); color: var(--fg); }
+
+.g.file > .gcard { width: 26.25rem; background: var(--bg); cursor: default; }
+.g.file .gname { color: var(--fg); }
+.vars { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .55rem; }
+.g:not(.file) .vars { margin-bottom: .1rem; }
+.var { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 .42rem; border: 1px solid var(--border); border-radius: 4px; background: none; font: .72rem/1.15rem var(--mono); }
+.graph .var { color: var(--vscode-symbolIcon-variableForeground, var(--fg)); }
+.graph .var.type { color: var(--vscode-symbolIcon-interfaceForeground, var(--fg)); }
+.graph .var.more { color: var(--muted); }
+.var:hover { border-color: currentColor; }
+
+/* ── Flowchart boxes ──────────────────────────────────── */
+
+.n {
+	position: absolute;
+	width: 11.75rem;
+	padding: .44rem .62rem;
+	border: 1px solid var(--outline);
+	border-radius: 7px;
+	background: var(--card);
+	font-size: .78rem;
+	line-height: 1.35;
+}
+.n .row { display: flex; gap: .44rem; }
+.n .row > .ico { height: 1.05rem; }
+.n .txt { flex: 1; min-width: 0; overflow-wrap: break-word; text-wrap: pretty; }
+.n .sub { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; min-height: 1.1rem; margin: .2rem -.25rem -.2rem; }
+.n.decision, .n.loop { font-weight: 600; cursor: pointer; }
+.n.decision { border-color: color-mix(in srgb, var(--decision) 65%, var(--bg)); background: color-mix(in srgb, var(--decision) 9%, var(--bg)); }
+.n.decision .ico { color: var(--decision); }
+.n.loop { border-color: color-mix(in srgb, var(--loop) 65%, var(--bg)); background: color-mix(in srgb, var(--loop) 10%, var(--bg)); }
+.n.loop .ico { color: var(--loop); }
+.n.call { border-color: color-mix(in srgb, var(--call) 55%, var(--bg)); }
+.n.call .ico { color: var(--call); }
+.n.exit { width: 9.9rem; border-style: dashed; border-radius: 18px; color: var(--muted); }
+.n:hover, .n.here { border-color: var(--accent); }
+.n.here { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.n.caller {
+	z-index: 1;
+	border-style: solid;
+	border-color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 20%, var(--bg));
+	box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+	color: var(--fg);
+}
+.n.caller::after {
+	content: attr(data-calls);
+	position: absolute;
+	right: .5rem;
+	top: -.65rem;
+	padding: 0 .4rem;
+	border-radius: 4px;
+	background: var(--vscode-button-background, var(--accent));
+	color: var(--vscode-button-foreground, #fff);
+	font: 600 .7rem/1.1rem var(--mono);
+	white-space: nowrap;
+	pointer-events: none;
+}
+.n .go { max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 0 .3rem; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--call) 15%, transparent); font: .7rem/1.05rem var(--mono); }
+.graph .n .go { color: color-mix(in srgb, var(--call) 75%, var(--fg)); }
+.n .more { padding: 0 .3rem; border: 0; border-radius: 4px; background: none; font-size: .72rem; font-weight: 400; }
+.graph .n .more { color: var(--muted); }
+
+.fe { stroke: var(--edge); }
+.fe.back { stroke: var(--loop); stroke-dasharray: 5 4; }
+.lab { position: absolute; transform: translate(-50%, -50%); padding: 0 .3rem; background: var(--frame); font-size: .72rem; line-height: 1rem; color: var(--muted); white-space: nowrap; }
+.kids.fresh { animation: graph-in .24s ease-out; }
+@keyframes graph-in { from { opacity: .2; } }
+
+/* ── Controls ─────────────────────────────────────────── */
+
+.graph-ctl { position: absolute; right: 14px; bottom: 14px; display: grid; justify-items: end; gap: 8px; cursor: default; }
+.zoom { display: flex; overflow: hidden; border: 1px solid var(--border); border-radius: 6px; background: var(--vscode-editorWidget-background, var(--bg)); font-size: 13px; }
+.zoom button { min-width: 32px; height: 28px; padding: 0 8px; border: 0; background: none; font-variant-numeric: tabular-nums; }
+.zoom button + button { border-left: 1px solid var(--border); }
+.zoom button:hover { background: var(--row-hover); }
+.graph .zoom button:focus-visible { outline-offset: -2px; }
+.map { width: 180px; height: 120px; border: 1px solid var(--border); border-radius: 6px; background: var(--vscode-editorWidget-background, var(--bg)); cursor: pointer; }
+.map rect { stroke: none; fill: color-mix(in srgb, var(--fg) 32%, var(--bg)); }
+.map rect.o { fill: color-mix(in srgb, var(--accent) 60%, var(--bg)); }
+.map rect.v { fill: color-mix(in srgb, var(--accent) 12%, transparent); stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.graph-tip { position: absolute; left: 14px; bottom: 14px; max-width: calc(100% - 230px); padding: 4px 9px; border-radius: 5px; background: var(--vscode-editorWidget-background, var(--bg)); font-size: 12px; color: var(--muted); pointer-events: none; }
+.graph-tip.off { display: none; }
+.graph-cover { position: absolute; inset: 0; overflow: auto; background: var(--bg); cursor: default; }
+@media (max-width: 620px) {
+	.map { width: 120px; height: 80px; }
+	.graph-tip { max-width: calc(100% - 200px); }
+}

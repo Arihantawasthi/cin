@@ -1,36 +1,63 @@
-import { Node } from './types';
+import { Explanation, FlowKind, FlowNode } from './types';
 
 /** Bump whenever the prompt or the parsing rules change, so stale cache entries stop matching. */
-export const PROMPT_VERSION = 2;
+export const PROMPT_VERSION = 3;
 
-/** An agent's answer for one chunk. Line numbers are relative to the chunk's first line. */
-export type Outline = { summary: string; children: Node[] };
+const STYLE = `- "summary": WHAT it does. At most 7 words, plain language, no trailing period.
+- "how": HOW it does it. ONE short sentence, at most 12 words and 80 characters. Only the key idea; skip edge cases, guards and no-ops.`;
 
 /**
- * The prompt contains only the chunk itself, numbered from 0, so the same code
+ * The prompt contains only the code itself, numbered from 0, so the same code
  * yields the same prompt (and cache key) wherever it sits in the file.
  */
 export function buildPrompt(label: string, lines: string[]): string {
-	const numbered = lines.map((text, i) => `${i}| ${text}`).join('\n');
-	return `You are building a semantic outline of source code for a developer.
-Below is a code chunk. Each line is prefixed with its line number and "| ".
+	return `You are explaining source code to a developer as a flowchart of small boxes.
+Below is one code chunk. Each line is prefixed with its line number and "| ".
 
-Return ONLY a JSON object, with no prose and no code fences:
-{"summary": string, "children": [Node]}
-Node = {"title": string, "start": number, "end": number, "children": [Node]}
+Return ONLY a JSON object, no prose, no code fences:
+{"summary": string, "how": string, "flow": [Node]}
+
+Node is one of:
+  {"kind":"step",     "title": string, "start": n, "end": n}
+  {"kind":"call",     "title": string, "start": n, "end": n}
+  {"kind":"decision", "title": string, "start": n, "end": n, "branches": [{"label": string, "flow": [Node]}]}
+  {"kind":"loop",     "title": string, "start": n, "end": n, "flow": [Node]}
+  {"kind":"exit",     "title": string, "start": n, "end": n}
 
 Rules:
-- "summary": at most 10 words, plain language, what this whole chunk does.
-- "children": the main logical blocks inside the chunk, grouped by domain / separation of concerns
-  (e.g. validation, database access, pricing rules, setup). Do NOT explain individual lines.
-- Each title: at most 10 words, plain language, says what the block does, not how.
-- start/end are the line numbers from the prefixes, inclusive. Children must be in order and must not overlap.
-- Nest at most 2 levels. Nest only when a block is big enough to hold distinct concerns.
-- If the chunk is small or has a single concern, return "children": [].
+${STYLE}
+- "flow": the control flow, top to bottom. Group lines by purpose; never narrate single statements. At most 7 top-level nodes, nested at most 3 levels.
+- Titles: at most 6 words.
+- "decision": title is a short question. Branch labels are one word ("yes", "no", or the case name). Omit branches that do nothing.
+  A conditional early return ("if (!x) return") is ALWAYS a decision whose branch contains an "exit".
+  A try/catch is a decision such as "Did it fail?" placed after the protected work, with a "yes" branch.
+- "exit": only inside a branch or as the very last node.
+- "call": when a block's main job is calling another named function.
+- "loop": for/while/forEach or a worker pool; put the body in "flow".
+- A chunk with no branches gets 1-3 steps, or [] if it is a single statement.
+- start/end are line numbers from the prefixes, inclusive.
 
 Chunk label: ${label}
 Code:
-${numbered}`;
+${lines.map((text, i) => `${i}| ${text}`).join('\n')}`;
+}
+
+/**
+ * Prompt for a file or class. It only sees the signatures inside, so editing a
+ * function's body never sends the whole file or class back to the agent.
+ */
+export function buildContainerPrompt(what: string, label: string, signatures: string[]): string {
+	return `Describe a ${what} to a developer from the declarations inside it.
+
+Return ONLY a JSON object, no prose, no code fences:
+{"summary": string, "how": string}
+
+Rules:
+${STYLE.replace('WHAT it does', `WHAT the ${what} is for`)}
+
+Name: ${label}
+Declarations:
+${signatures.join('\n')}`;
 }
 
 /** Pulls the outermost JSON object out of a reply, tolerating code fences or prose around it. */
@@ -40,29 +67,46 @@ export function extractJson(text: string): any {
 	return JSON.parse(text.slice(start, end + 1));
 }
 
-/** Never trust the LLM's line numbers: clamp them into [lo, hi] and drop malformed nodes. */
-export function clean(nodes: any, lo: number, hi: number, depth = 0): Node[] {
-	if (!Array.isArray(nodes) || depth > 2) { return []; }
-	const out: Node[] = [];
+const KINDS: FlowKind[] = ['step', 'call', 'decision', 'loop', 'exit'];
+
+/** Never trust the LLM's structure: clamp lines into [lo, hi], drop malformed nodes, keep only shapes the graph can draw. */
+export function cleanFlow(nodes: any, lo: number, hi: number, depth = 0): FlowNode[] {
+	if (!Array.isArray(nodes) || depth > 4) { return []; }
+	const out: FlowNode[] = [];
 	for (const n of nodes) {
-		const s0 = Number(n?.start), e0 = Number(n?.end);
-		if (!n?.title || !Number.isFinite(s0) || !Number.isFinite(e0)) { continue; }
-		const s = Math.max(lo, Math.min(hi, s0));
-		const e = Math.max(s, Math.min(hi, e0));
-		out.push({ title: String(n.title), start: s, end: e, children: clean(n.children, s, e, depth + 1) });
+		const s = Number(n?.start), e = Number(n?.end);
+		if (!n?.title || !Number.isFinite(s) || !Number.isFinite(e)) { continue; }
+		const start = Math.max(lo, Math.min(hi, Math.round(s))), end = Math.max(start, Math.min(hi, Math.round(e)));
+		const node: FlowNode = { kind: KINDS.includes(n.kind) ? n.kind : 'step', title: String(n.title), start, end };
+		if (node.kind === 'decision') {
+			node.branches = (Array.isArray(n.branches) ? n.branches : [])
+				.map((b: any) => ({ label: String(b?.label ?? '').slice(0, 24) || 'then', flow: cleanFlow(b?.flow, start, end, depth + 1) }))
+				.filter((b: { flow: FlowNode[] }) => b.flow.length);
+			if (!node.branches?.length) { node.kind = 'step'; delete node.branches; }
+		} else if (node.kind === 'loop') {
+			node.flow = cleanFlow(n.flow, start, end, depth + 1);
+		}
+		out.push(node);
 	}
+	// Nothing can follow an exit, so one in the middle is really a step
+	out.slice(0, -1).forEach(n => { if (n.kind === 'exit') { n.kind = 'step'; } });
 	return out;
 }
 
-/** Normalizes any agent's plain-text reply into a chunk-relative outline. */
-export function parseOutline(reply: string, lineCount: number, fallbackSummary: string): Outline {
+/** Normalizes any agent's plain-text reply. Line numbers stay relative to the chunk. */
+export function parseOutline(reply: string, lineCount: number, fallbackSummary: string): Explanation {
 	const data = extractJson(reply);
 	return {
-		summary: String(data?.summary || fallbackSummary),
-		children: clean(data?.children, 0, Math.max(0, lineCount - 1)),
+		summary: String(data?.summary || fallbackSummary).replace(/\.$/, ''),
+		how: String(data?.how || ''),
+		flow: cleanFlow(data?.flow, 0, Math.max(0, lineCount - 1)),
 	};
 }
 
-export function shiftNodes(nodes: Node[], by: number): Node[] {
-	return nodes.map(n => ({ ...n, start: n.start + by, end: n.end + by, children: shiftNodes(n.children, by) }));
+export function shiftFlow(nodes: FlowNode[], by: number): FlowNode[] {
+	return nodes.map(n => ({
+		...n, start: n.start + by, end: n.end + by,
+		...(n.branches && { branches: n.branches.map(b => ({ ...b, flow: shiftFlow(b.flow, by) })) }),
+		...(n.flow && { flow: shiftFlow(n.flow, by) }),
+	}));
 }

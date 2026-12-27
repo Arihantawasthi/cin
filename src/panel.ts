@@ -1,13 +1,19 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import { getSymbols, chunkFile } from './chunker';
-import { cachedChunk, fileHash, summarizeChunk } from './summarizer';
+import { buildStructure, getSymbols } from './chunker';
+import { findLinks } from './links';
+import { cachedUnit, explainUnit, fileHash, promptFor } from './summarizer';
 import { getAgent } from './agents';
 import { OutlineCache } from './cache';
-import { shiftNodes } from './outline';
+import { shiftFlow } from './outline';
 import { page } from './view';
 import { runPool } from './utils';
-import { Row } from './types';
+import { Link, Row, Var } from './types';
+
+type View = 'graph' | 'list';
+const VIEW_KEY = 'cin.view';
+/** Agent processes running at once. */
+const PARALLEL = 4;
 
 type Phase = 'idle' | 'indexing' | 'summarizing' | 'done' | 'error';
 
@@ -18,6 +24,8 @@ type ViewState = {
 	phase: Phase;
 	fromCache: boolean;
 	rows: Row[];
+	vars: Var[];
+	links: Link[];
 	error?: string;
 	cursor?: number;
 };
@@ -26,12 +34,14 @@ let panel: vscode.WebviewPanel | undefined;
 let currentDoc: vscode.TextDocument | undefined;
 let cache: OutlineCache | undefined;
 let refreshId = 0;
-let state: ViewState = { phase: 'idle', fromCache: false, rows: [] };
+let state: ViewState = { phase: 'idle', fromCache: false, rows: [], vars: [], links: [] };
+let memento: vscode.Memento | undefined;
 let hoverDeco: vscode.TextEditorDecorationType | undefined;
 let flashDeco: vscode.TextEditorDecorationType | undefined;
 
 export function initPanel(ctx: vscode.ExtensionContext, c: OutlineCache) {
 	cache = c;
+	memento = ctx.globalState;
 	hoverDeco = vscode.window.createTextEditorDecorationType({
 		isWholeLine: true,
 		backgroundColor: new vscode.ThemeColor('editor.rangeHighlightBackground'),
@@ -77,7 +87,8 @@ export function updateCursor(ed: vscode.TextEditor) {
 
 function post() {
 	const fontSize = vscode.workspace.getConfiguration('cin').get<number>('fontSize', 16);
-	void panel?.webview.postMessage({ type: 'state', state, fontSize });
+	const view = memento?.get<View>(VIEW_KEY, 'graph');
+	void panel?.webview.postMessage({ type: 'state', state, fontSize, view });
 }
 
 /** Re-sends the current state, e.g. after a display-only setting changed. */
@@ -95,6 +106,7 @@ async function onMessage(msg: any) {
 		case 'refresh': if (currentDoc) { void refresh(currentDoc); } break;
 		case 'regenerate': if (currentDoc) { void refresh(currentDoc, { force: true }); } break;
 		case 'openSettings': void vscode.commands.executeCommand('workbench.action.openSettings', 'cin.'); break;
+		case 'setView': await memento?.update(VIEW_KEY, msg.view === 'list' ? 'list' : 'graph'); break;
 		case 'copy': await vscode.env.clipboard.writeText(String(msg.text ?? '')); break;
 	}
 }
@@ -161,53 +173,57 @@ export async function refresh(doc: vscode.TextDocument, opts: { force?: boolean 
 		// Unchanged file: render straight from cache, no symbols, no agent
 		const hit = opts.force ? undefined : store.getFile(uri, hash);
 		if (hit) {
+			const { units, vars, links } = hit.graph;
 			set({
-				...base, phase: 'done', fromCache: true,
-				rows: hit.map(({ chunk, outline }) => ({
-					chunk, summary: outline.summary, children: shiftNodes(outline.children, chunk.start), cached: true,
-				})),
+				...base, phase: 'done', fromCache: true, vars, links,
+				rows: units.map(unit => {
+					const e = hit.explanations.get(unit.id);
+					return { unit, cached: true, ...e, flow: shiftFlow(e?.flow ?? [], unit.start) };
+				}),
 			});
 			return;
 		}
 
-		// Keep the previous outline of this file on screen while symbols load
-		set({ ...base, phase: 'indexing', fromCache: false, rows: sameFile && !opts.force ? state.rows : [] });
-		const syms = await getSymbols(doc);
+		// Keep the previous graph of this file on screen while the new one is worked out
+		const blank = { rows: [], vars: [], links: [] };
+		set({ ...base, phase: 'indexing', fromCache: false, ...(sameFile && !opts.force ? {} : blank) });
+		const symbols = await getSymbols(doc);
 		if (id !== refreshId) { return; }
 
-		const rows: Row[] = chunkFile(doc, syms).map(chunk => ({ chunk, children: [] }));
-		const keys: string[] = [];
-		if (!opts.force) {
-			rows.forEach((row, i) => {
-				const hitChunk = cachedChunk(doc, row.chunk, agent, store);
-				if (hitChunk) {
-					const { key, ...result } = hitChunk;
-					keys[i] = key;
-					Object.assign(row, result);
-				}
-			});
-		}
-		set({ phase: 'summarizing', rows });
+		const { units, vars } = buildStructure(doc, symbols);
+		const prompts = units.map(u => promptFor(doc, u, units, vars, agent));
+		const done = new Set<number>();
+		const rows = units.map((unit, i): Row => {
+			const known = opts.force ? undefined : cachedUnit(unit, prompts[i], store);
+			if (!known) { return { unit }; }
+			done.add(i);
+			const { key, ...result } = known;
+			return { unit, ...result };
+		});
 
-		const todo = rows.map((row, i) => ({ row, i })).filter(({ i }) => !keys[i]);
-		await runPool(todo, 3, async ({ row, i }) => {
+		// Look up the arrows and ask the agent at the same time, but only draw once the shape is known
+		let shaped = false;
+		const work = runPool(rows.map((_, i) => i).filter(i => !done.has(i)), PARALLEL, async i => {
 			if (id !== refreshId) { return; } // superseded: stop spending agent calls
 			try {
-				const { key, ...result } = await summarizeChunk(doc, row.chunk, agent, store, opts.force);
-				keys[i] = key;
-				Object.assign(row, result);
+				const { key, ...result } = await explainUnit(units[i], prompts[i], agent, store, opts.force);
+				rows[i] = { unit: units[i], ...result };
 			} catch (e) {
-				row.error = e instanceof Error ? e.message : String(e);
-				console.error('summarize failed', e);
+				rows[i] = { unit: units[i], error: e instanceof Error ? e.message : String(e) };
+				console.error('explain failed', e);
 			}
-			set({ rows });
+			if (shaped) { set({ rows: [...rows] }); }
 		});
+		const found = await findLinks(doc, units, vars);
+		shaped = true;
+		set({ phase: 'summarizing', rows: [...rows], vars: found.vars, links: found.links });
+		await work;
 		if (id !== refreshId) { return; }
 
-		set({ phase: 'done' });
-		if (!rows.some(r => r.error) && doc.version === version) {
-			// Only record the file entry if the text we hashed is the text we summarized
-			store.setFile(uri, hash, rows.map((r, i) => ({ ...r.chunk, key: keys[i] })));
+		set({ phase: 'done', rows: [...rows] });
+		if (found.complete && !rows.some(r => r.error) && doc.version === version) {
+			// Only record the file entry if the text we hashed is the text we explained
+			store.setFile(uri, hash, { units, vars: found.vars, links: found.links }, Object.fromEntries(units.map((u, i) => [u.id, prompts[i].key])));
 		}
 	} catch (e) {
 		console.error('refresh failed', e);

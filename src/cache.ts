@@ -1,13 +1,12 @@
 import * as vscode from 'vscode';
 import { createHash } from 'crypto';
-import { Outline } from './outline';
-import { Chunk } from './types';
+import { Explanation, Graph } from './types';
 
 export const sha = (...parts: string[]) => createHash('sha256').update(parts.join('\0')).digest('hex');
 
-type ChunkEntry = Outline & { t: number };
-type FileChunk = Chunk & { key: string };
-type FileEntry = { hash: string; chunks: FileChunk[]; t: number };
+type ChunkEntry = Explanation & { t: number };
+/** `keys` maps each unit's id to its explanation in the chunk layer. */
+type FileEntry = { hash: string; graph: Graph; keys: Record<string, string>; t: number };
 
 const CHUNKS_KEY = 'cin.cache.chunks';
 const FILES_KEY = 'cin.cache.files';
@@ -16,9 +15,9 @@ const MAX_FILES = 500;
 
 /**
  * Two-level outline cache persisted in VS Code's globalState.
- * - chunk layer: hash of the exact prompt (+ agent fingerprint) -> chunk-relative outline
- * - file layer:  file URI -> hash of the whole file + the chunk keys it resolved to,
- *   so an unchanged file renders without even asking for document symbols.
+ * - chunk layer: hash of the exact prompt (+ agent fingerprint) -> chunk-relative explanation
+ * - file layer:  file URI -> hash of the whole file + its graph and the chunk keys it resolved to,
+ *   so an unchanged file renders without asking the language for symbols or definitions.
  */
 export class OutlineCache implements vscode.Disposable {
 	private chunks: Record<string, ChunkEntry>;
@@ -30,35 +29,35 @@ export class OutlineCache implements vscode.Disposable {
 		this.files = store.get(FILES_KEY, {});
 	}
 
-	getChunk(key: string): Outline | undefined {
+	getChunk(key: string): Explanation | undefined {
 		const e = this.chunks[key];
 		if (!e) { return undefined; }
 		e.t = Date.now();
-		return { summary: e.summary, children: e.children };
+		return { summary: e.summary, how: e.how, flow: e.flow };
 	}
 
-	setChunk(key: string, o: Outline) {
+	setChunk(key: string, o: Explanation) {
 		this.chunks[key] = { ...o, t: Date.now() };
 		evict(this.chunks, MAX_CHUNKS);
 		this.scheduleSave();
 	}
 
-	/** Returns the cached chunks for this exact file content, or undefined if anything is missing. */
-	getFile(uri: string, hash: string): Array<{ chunk: Chunk; outline: Outline }> | undefined {
+	/** Returns the graph and explanations for this exact file content, or undefined if anything is missing. */
+	getFile(uri: string, hash: string): { graph: Graph; explanations: Map<string, Explanation> } | undefined {
 		const e = this.files[uri];
-		if (!e || e.hash !== hash) { return undefined; }
-		const out: Array<{ chunk: Chunk; outline: Outline }> = [];
-		for (const { key, ...chunk } of e.chunks) {
-			const outline = this.getChunk(key);
-			if (!outline) { return undefined; }
-			out.push({ chunk, outline });
+		if (!e || e.hash !== hash || !e.graph) { return undefined; }
+		const explanations = new Map<string, Explanation>();
+		for (const [id, key] of Object.entries(e.keys)) {
+			const explanation = this.getChunk(key);
+			if (!explanation) { return undefined; }
+			explanations.set(id, explanation);
 		}
 		e.t = Date.now();
-		return out;
+		return { graph: e.graph, explanations };
 	}
 
-	setFile(uri: string, hash: string, chunks: FileChunk[]) {
-		this.files[uri] = { hash, chunks, t: Date.now() };
+	setFile(uri: string, hash: string, graph: Graph, keys: Record<string, string>) {
+		this.files[uri] = { hash, graph, keys, t: Date.now() };
 		evict(this.files, MAX_FILES);
 		this.scheduleSave();
 	}

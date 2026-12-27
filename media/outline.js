@@ -1,12 +1,16 @@
 // @ts-check
 // Client side of the outline webview. The extension posts the whole view state;
-// this script owns everything purely visual: expand state, filter, focus, animation.
+// this script owns the header, the list view and everything purely visual: expand state,
+// filter, focus, animation. The graph view lives in graph.js.
 (function () {
 	// @ts-ignore: provided by the webview host
 	const vscode = acquireVsCodeApi();
 	const persisted = vscode.getState() || {};
 	/** @type {Record<string, boolean>} user's expand/collapse overrides, by node key */
 	const open = persisted.open || {};
+	/** @type {Record<string, boolean>} functions whose flowchart is open in the graph */
+	const graphOpen = persisted.graphOpen || {};
+	/** @type {'graph' | 'list'} */ let mode = 'graph';
 	const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 	/** @type {any} */ let state = null;
@@ -29,6 +33,14 @@
 		chevron: '<svg viewBox="0 0 16 16"><path d="M6 3.5L10.5 8 6 12.5"/></svg>',
 		warning: '<svg viewBox="0 0 16 16"><path d="M8 2.2l6 10.6H2z"/><path d="M8 6.6v2.9"/><path d="M8 11.4v.1"/></svg>',
 		check: '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>',
+		graph: '<svg viewBox="0 0 16 16"><rect x="5" y="1.75" width="6" height="4" rx="1"/><rect x="1.5" y="10.25" width="5" height="4" rx="1"/><rect x="9.5" y="10.25" width="5" height="4" rx="1"/><path d="M8 5.75V8M4 10.25V8h8v2.25"/></svg>',
+		list: '<svg viewBox="0 0 16 16"><path d="M2.5 4h11M5 8h8.5M7.5 12h6"/></svg>',
+		plus: '<svg viewBox="0 0 16 16"><path d="M8 4v8M4 8h8"/></svg>',
+		minus: '<svg viewBox="0 0 16 16"><path d="M4 8h8"/></svg>',
+		call: '<svg viewBox="0 0 16 16"><path d="M3 8h9"/><path d="M8.5 4.5L12 8l-3.5 3.5"/></svg>',
+		decision: '<svg viewBox="0 0 16 16"><path d="M8 2.3L13.7 8 8 13.7 2.3 8z"/></svg>',
+		loop: '<svg viewBox="0 0 16 16"><path d="M12.6 6.2A4.8 4.8 0 1 0 12.8 9.5"/><path d="M12.9 3.4v3h-3"/></svg>',
+		exit: '<svg viewBox="0 0 16 16"><path d="M12.5 3.5v4.2A1.3 1.3 0 0 1 11.2 9H4"/><path d="M6.5 6.4L3.9 9l2.6 2.6"/></svg>',
 		outline: '<svg viewBox="0 0 16 16"><rect x="1.5" y="2" width="13" height="12" rx="2"/><path d="M4.5 5.5h7M6.5 8h5M6.5 10.5h3.5"/></svg>',
 	};
 
@@ -92,10 +104,10 @@
 	const fileDir = h('div', { class: 'file-dir' });
 	const btnRefresh = iconButton('refresh', 'Refresh', () => post('refresh'));
 	const btnRegen = iconButton('sparkle', 'Regenerate (ignore cache)', () => post('regenerate'));
-	const btnFold = iconButton('collapse', 'Collapse all', toggleAll);
+	const btnFold = /** @type {HTMLButtonElement} */ (h('button', { class: 'text-btn', onclick: toggleAll }, 'Open all'));
 	const btnCopy = iconButton('copy', 'Copy outline as Markdown', copyMarkdown);
 	const search = /** @type {HTMLInputElement} */ (h('input', {
-		class: 'search-input', type: 'text', placeholder: 'Filter blocks…', spellcheck: 'false', 'aria-label': 'Filter blocks',
+		class: 'search-input', type: 'text', placeholder: 'Find a box', spellcheck: 'false', 'aria-label': 'Find a box',
 	}));
 	const searchCount = h('span', { class: 'search-count' });
 	const searchClear = iconButton('close', 'Clear filter', () => { setFilter(''); search.focus(); });
@@ -103,12 +115,16 @@
 	const status = h('span', { class: 'status', role: 'status' });
 	const progressBar = h('div', { class: 'progress-bar' });
 	const progress = h('div', { class: 'progress' }, progressBar);
-	const actions = h('div', { class: 'actions' }, btnRefresh, btnRegen, btnFold, btnCopy);
+	const btnGraph = iconButton('graph', 'Graph view', () => chooseMode('graph'));
+	const btnList = iconButton('list', 'List view', () => chooseMode('list'));
+	const actions = h('div', { class: 'actions' }, btnFold, btnRefresh, btnRegen, btnCopy,
+		h('div', { class: 'switch', role: 'group', 'aria-label': 'View' }, btnGraph, btnList));
 	const searchBox = h('div', { class: 'search' }, icon('search'), search, searchCount, searchClear);
 	const header = h('header', { class: 'top' },
-		h('div', { class: 'title-row' }, h('div', { class: 'file' }, fileName, fileDir), actions),
-		searchBox,
+		h('div', { class: 'file' }, fileName, fileDir),
 		h('div', { class: 'meta' }, agentChip, status),
+		searchBox,
+		actions,
 		progress);
 	const banner = h('div', { class: 'banner', role: 'alert', hidden: true });
 	const list = h('main', { class: 'list', role: 'tree', 'aria-label': 'Code outline' });
@@ -119,8 +135,13 @@
 		h('span', null, kbd('⏎'), ' edit'),
 		h('span', null, kbd('Space'), ' peek'),
 		h('span', null, kbd('/'), ' filter'));
+	const graphHost = h('div', { class: 'graph' });
 	const toast = h('div', { class: 'toast', role: 'status' });
-	/** @type {HTMLElement} */ (document.getElementById('app')).append(header, banner, list, hint, toast);
+	/** @type {HTMLElement} */ (document.getElementById('app')).append(header, banner, list, hint, graphHost, toast);
+	const graph = createCinGraph({
+		host: graphHost, h, icons: ICONS, post, open: graphOpen, onOpenChange: () => { persist(); renderHeader(); },
+		kindClass: kind => `k-${KINDS[kind]?.[1] ?? 'default'}`,
+	});
 	searchClear.hidden = true;
 
 	new ResizeObserver(() => {
@@ -137,9 +158,11 @@
 	}
 
 	function persist() {
-		const keys = Object.keys(open);
-		for (const k of keys.slice(0, Math.max(0, keys.length - 500))) { delete open[k]; }
-		vscode.setState({ open });
+		for (const map of [open, graphOpen]) {
+			const keys = Object.keys(map);
+			for (const k of keys.slice(0, Math.max(0, keys.length - 500))) { delete map[k]; }
+		}
+		vscode.setState({ open, graphOpen });
 	}
 
 	function cardKeys(rows) {
@@ -172,25 +195,79 @@
 		renderHeader();
 	}
 
+	const anyBlockOpen = () => foldables().some(([k, d]) => isOpen(k, d));
+
 	function toggleAll() {
+		if (mode === 'graph') {
+			graph.setAll(!graph.anyOpen());
+			persist();
+			renderHeader();
+			return;
+		}
 		const all = foldables();
-		const anyOpen = all.some(([k, d]) => isOpen(k, d));
+		const anyOpen = anyBlockOpen();
 		for (const [k] of all) { open[k] = !anyOpen; }
 		persist();
 		render();
+	}
+
+	/** Switches between graph and list. The extension remembers the choice. */
+	function chooseMode(next) {
+		if (next === mode) { return; }
+		post('setView', { view: next });
+		applyMode(next);
+		render();
+		if (mode === 'graph') { graph.cursor(cursor, true); }
+	}
+
+	function applyMode(next) {
+		mode = next;
+		document.body.classList.toggle('graph-mode', mode === 'graph');
+		btnGraph.setAttribute('aria-pressed', String(mode === 'graph'));
+		btnList.setAttribute('aria-pressed', String(mode === 'list'));
+	}
+
+	/** The list shows the same flowcharts as nested blocks, with branch names in front. */
+	function toBlocks(flow) {
+		return (flow || []).map(n => ({
+			title: n.title, start: n.start, end: n.end,
+			children: n.branches ? n.branches.flatMap(b => {
+				const inner = toBlocks(b.flow);
+				return inner.length === 1 ? [{ ...inner[0], title: `${b.label} → ${inner[0].title}` }]
+					: [{ title: b.label, start: b.flow[0].start, end: b.flow[b.flow.length - 1].end, children: inner }];
+			}) : toBlocks(n.flow),
+		}));
 	}
 
 	// ── rendering ───────────────────────────────────────
 
 	function render() {
 		if (!state) { return; }
-		renderList();
+		if (mode === 'graph') { renderGraph(); } else { renderList(); }
 		renderHeader();
 		renderBanner();
 	}
 
+	function renderGraph() {
+		const empty = !state.units.length;
+		if (!state.file) {
+			graph.message(emptyState('Open a file to see it explained', 'The graph follows your active editor. Click any box to open its flowchart.'));
+		} else if (empty && state.phase === 'done') {
+			graph.message(emptyState('Nothing to explain', 'This file has no code to explain yet.'));
+		} else if (empty && (state.phase === 'indexing' || state.phase === 'summarizing')) {
+			graph.message(emptyState('Reading structure…', 'Finding the functions in this file and who calls whom.'));
+		} else {
+			graph.message(null);
+		}
+		graph.update({ ...state, rows: state.units });
+		graph.cursor(cursor, false);
+		if (filter) { countHits(graph.find(filter.trim().toLowerCase())); }
+	}
+
+	function countHits(n) { searchCount.textContent = filter.trim() ? (n === 1 ? '1 match' : `${n} matches`) : ''; }
+
 	function renderHeader() {
-		const f = state.file, a = state.agent, rows = state.rows;
+		const f = state.file, a = state.agent, rows = state.units;
 		fileName.textContent = f ? f.name : 'Outline';
 		fileDir.textContent = f?.dir || '';
 		fileDir.hidden = !f?.dir;
@@ -214,12 +291,12 @@
 		let cls = '', parts = [];
 		if (!f) { parts = []; }
 		else if (state.phase === 'indexing') { parts = [h('span', { class: 'spinner' }), 'Reading structure…']; }
-		else if (state.phase === 'summarizing') { parts = [h('span', { class: 'spinner' }), `Summarizing · ${done} of ${total}`]; }
+		else if (state.phase === 'summarizing') { parts = [h('span', { class: 'spinner' }), `Explaining · ${done} of ${total}`]; }
 		else if (state.phase === 'error' || failed) { cls = 'bad'; parts = [icon('warning'), failed ? `${failed} of ${plural(total, 'block')} failed` : 'Outline failed']; }
 		else if (state.phase === 'done') {
 			cls = 'ok';
 			const note = state.fromCache ? 'from cache' : cached ? `${cached} cached` : 'fresh';
-			parts = [icon('check'), `${plural(total, 'block')} · ${note}`];
+			parts = [icon('check'), `${plural(rows.filter(r => !r.unit.container).length, 'block')} · ${note}`];
 		}
 		status.className = `status ${cls}`;
 		status.replaceChildren(...parts);
@@ -228,11 +305,9 @@
 		progress.classList.toggle('indeterminate', state.phase === 'indexing' || !total);
 		progressBar.style.width = total ? `${Math.max(4, (done / total) * 100)}%` : '0%';
 
-		const anyOpen = foldables().some(([k, d]) => isOpen(k, d));
-		btnFold.innerHTML = anyOpen ? ICONS.collapse : ICONS.expand;
-		btnFold.title = anyOpen ? 'Collapse all' : 'Expand all';
-		btnFold.setAttribute('aria-label', btnFold.title);
-		btnFold.disabled = !foldables().length;
+		const inGraph = mode === 'graph';
+		btnFold.textContent = (inGraph ? graph.anyOpen() : anyBlockOpen()) ? 'Close all' : 'Open all';
+		btnFold.disabled = inGraph ? !graph.canOpen() : !foldables().length;
 		btnRefresh.disabled = !f;
 		btnRegen.disabled = !f || running;
 		btnCopy.disabled = !rows.some(r => r.summary);
@@ -240,13 +315,13 @@
 	}
 
 	function renderBanner() {
-		const failed = state.rows.filter(r => r.error);
+		const failed = state.units.filter(r => r.error);
 		const msg = state.error || failed[0]?.error;
 		banner.hidden = !msg;
 		if (!msg) { return; }
 		const title = state.error ? 'Couldn’t build the outline'
-			: failed.length === state.rows.length ? 'Couldn’t summarize this file'
-				: `Couldn’t summarize ${failed.length} of ${state.rows.length} blocks`;
+			: failed.length === state.units.length ? 'Couldn’t explain this file'
+				: `Couldn’t explain ${failed.length} of ${state.units.length} blocks`;
 		banner.replaceChildren(icon('warning'), h('div', { class: 'banner-body' },
 			h('div', { class: 'banner-title' }, title),
 			h('div', { class: 'banner-msg', title: msg }, msg),
@@ -291,7 +366,7 @@
 			if (cards.length) { animateAll = false; }
 		}
 
-		searchCount.textContent = q ? (matches === 1 ? '1 match' : `${matches} matches`) : '';
+		countHits(matches);
 		if (focusKey) {
 			const el = list.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
 			if (el instanceof HTMLElement) { el.focus({ preventScroll: true }); }
@@ -305,7 +380,7 @@
 		const c = row.chunk;
 		const phase = row.error ? 'error' : row.summary !== undefined ? 'done' : 'pending';
 		const [glyph, kind] = KINDS[c.kind] || ['•', 'default'];
-		const selfMatch = !!q && (has(c.label, q) || has(row.summary, q));
+		const selfMatch = !!q && (has(c.label, q) || has(row.summary, q) || has(row.how, q));
 		if (q && !selfMatch && !row.children.some(n => nodeMatches(n, q))) { return null; }
 		if (selfMatch) { matches++; }
 
@@ -318,9 +393,9 @@
 			revealed.delete(key);
 			body = h('div', { class: 'skeleton', 'aria-label': 'Summarizing' }, h('span', { class: 'sk' }), h('span', { class: 'sk short' }));
 		} else if (phase === 'error') {
-			body = h('div', { class: 'card-error' }, icon('warning'), 'Couldn’t summarize this block');
+			body = h('div', { class: 'card-error' }, icon('warning'), 'Couldn’t explain this block');
 		} else {
-			body = h('p', { class: 'summary' }, hl(row.summary, q));
+			body = h('div', null, h('p', { class: 'summary' }, hl(row.summary, q)), row.how ? h('p', { class: 'how' }, hl(row.how, q)) : null);
 		}
 
 		const main = h('div', {
@@ -399,7 +474,10 @@
 		filter = value;
 		if (syncInput) { search.value = value; }
 		searchClear.hidden = !value;
-		if (state) { renderList(); renderHeader(); }
+		if (!state) { return; }
+		if (mode === 'graph') { countHits(graph.find(filter.trim().toLowerCase())); return; }
+		renderList();
+		renderHeader();
 	}
 
 	function jump(el, preserveFocus = false) {
@@ -420,9 +498,11 @@
 			out.push(`${'  '.repeat(depth)}- ${n.title} (L${lineSpan(n.start, n.end)})`);
 			walk(n.children, depth + 1);
 		});
+		const about = state.units.find(r => r.unit.id === '@');
+		if (about?.summary) { out.push(`${about.summary}. ${about.how}`, ''); }
 		for (const r of state.rows) {
 			if (r.summary === undefined) { continue; }
-			out.push(`- **${r.chunk.label}** (L${lineSpan(r.chunk.start, r.chunk.end)}): ${r.summary}`);
+			out.push(`- **${r.chunk.label}** (L${lineSpan(r.chunk.start, r.chunk.end)}): ${r.summary}. ${r.how}`);
 			walk(r.children, 1);
 		}
 		post('copy', { text: out.join('\n') + '\n' });
@@ -503,6 +583,7 @@
 			search.select();
 			return;
 		}
+		if (mode === 'graph') { return; }
 		// Nothing in the outline focused yet (e.g. the view was just clicked): arrows enter the tree
 		const inTree = e.target instanceof Element && e.target.closest('[data-nav]');
 		if (!inTree && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
@@ -518,7 +599,8 @@
 
 	search.addEventListener('input', () => setFilter(search.value, false));
 	search.addEventListener('keydown', e => {
-		if (e.key === 'Escape') { setFilter(''); search.blur(); }
+		if (e.key === 'Escape') { setFilter(''); search.blur(); if (mode === 'graph') { graph.focus(); } }
+		else if (mode === 'graph') { if (e.key === 'Enter') { graph.nextHit(); } }
 		else if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); focusItem(navItems()[0]); }
 	});
 
@@ -531,6 +613,7 @@
 	addEventListener('message', ({ data }) => {
 		if (data?.type === 'state') {
 			applyFontSize(data.fontSize);
+			applyMode(data.view === 'list' ? 'list' : 'graph');
 			const next = data.state;
 			const nextUri = next.file?.uri ?? null;
 			if (nextUri !== uri) {
@@ -541,12 +624,17 @@
 				searchClear.hidden = true;
 				scrollTo(0, 0);
 			}
-			state = next;
+			state = {
+				...next,
+				units: next.rows,
+				rows: next.rows.filter(r => r.unit.id !== '@').map(r => ({ chunk: r.unit, summary: r.summary, how: r.how, children: toBlocks(r.flow), error: r.error, cached: r.cached })),
+			};
 			if (next.cursor !== undefined) { cursor = next.cursor; }
 			render();
 		} else if (data?.type === 'cursor') {
 			cursor = data.line;
-			applyActive(true);
+			// Moving through the graph itself also moves the cursor; only follow it from the editor
+			if (mode === 'graph') { graph.cursor(cursor, !document.hasFocus()); } else { applyActive(true); }
 		}
 	});
 

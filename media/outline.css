@@ -55,9 +55,11 @@ svg {
 	position: sticky;
 	top: 0;
 	z-index: 10;
-	display: grid;
-	gap: 10px;
-	padding: 14px 16px 12px;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 7px 12px;
+	padding: 9px 12px 9px 16px;
 	background: var(--bg);
 	transition: box-shadow .2s;
 }
@@ -65,8 +67,7 @@ svg {
 	box-shadow: 0 1px 0 var(--border), 0 8px 14px -10px var(--vscode-widget-shadow, rgba(0, 0, 0, .45));
 }
 
-.title-row { display: flex; align-items: flex-start; gap: 8px; }
-.file { flex: 1; min-width: 0; }
+.file { display: flex; align-items: baseline; gap: 7px; flex: 0 1 auto; min-width: 0; }
 .file-name {
 	font-size: 1.07rem;
 	font-weight: 600;
@@ -76,7 +77,6 @@ svg {
 	text-overflow: ellipsis;
 }
 .file-dir {
-	margin-top: 2px;
 	font-size: .85rem;
 	color: var(--muted);
 	white-space: nowrap;
@@ -84,7 +84,23 @@ svg {
 	text-overflow: ellipsis;
 }
 
-.actions { display: flex; gap: 2px; flex: none; margin-top: -3px; }
+.actions { display: flex; align-items: center; gap: 2px; flex: none; }
+.text-btn {
+	height: 26px;
+	margin-right: 4px;
+	padding: 0 9px;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	background: transparent;
+	font-size: .82rem;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.text-btn:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground, var(--row-hover)); }
+.text-btn:disabled { opacity: .4; cursor: default; }
+.text-btn:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.switch { display: flex; gap: 2px; margin-left: 6px; padding-left: 8px; border-left: 1px solid var(--border); }
+.icon-btn[aria-pressed="true"] { background: var(--vscode-toolbar-activeBackground, var(--row-active)); opacity: 1; }
 .icon-btn {
 	display: grid;
 	place-items: center;
@@ -109,7 +125,10 @@ svg {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	height: 2.1rem;
+	flex: 1 1 11rem;
+	max-width: 18rem;
+	margin-left: auto;
+	height: 1.75rem;
 	padding: 0 4px 0 8px;
 	border-radius: 6px;
 	border: 1px solid var(--vscode-input-border, transparent);
@@ -352,6 +371,7 @@ svg {
 	line-height: 1.5;
 	text-wrap: pretty;
 }
+.how { margin: 3px 0 0; font-size: .88rem; line-height: 1.5; color: var(--muted); }
 .card-error {
 	display: flex;
 	align-items: center;
@@ -522,8 +542,7 @@ kbd {
 
 @media (prefers-reduced-motion: reduce) {
 	*, *::before, *::after {
-		animation-duration: .01ms !important;
-		animation-iteration-count: 1 !important;
-		transition-duration: .01ms !important;
+		animation: none !important;
+		transition: none !important;
 	}
 }
