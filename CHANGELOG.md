@@ -4,7 +4,25 @@ All notable changes to the "cin" extension will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-27
+
+### Added
+
+- Graph view, now the default: the file's classes and functions as a canvas you can drag and zoom, with arrows for calls and dashed arrows for callbacks.
+- Boxes open in place into flowcharts with decisions, loops and early exits.
+- Hovering a function highlights its arrows and the exact boxes that make each call.
+- Each explanation now says how, not only what, in one short sentence.
+- Small variables and types are chips that show which functions use them.
+
+### Changed
+
+- Classes and very long wrapper functions are split into the functions inside them, so an edit re-runs less.
+- The previous outline is still there as the list view. cin remembers which one you used last.
+- Explanations cached by 0.1.0 are not reused, so each file is explained again the first time you open it.
+
+### Fixed
+
+- With reduced motion turned on, elements no longer animate for a split second.
 
 ## [0.1.0] - 2026-12-27
 

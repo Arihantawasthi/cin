@@ -1,8 +1,8 @@
 {
   "name": "cin",
   "displayName": "cin",
-  "description": "Render and explain your code in a clean, natural language view alongside your editor",
-  "version": "0.1.0",
+  "description": "See the file you're reading as a zoomable graph, with every function explained in plain language",
+  "version": "0.2.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/Arihantawasthi/cin.git"
@@ -42,7 +42,7 @@
           "default": 16,
           "minimum": 0,
           "maximum": 32,
-          "markdownDescription": "Font size (px) of summaries in the outline view; all other text scales with it. Set to `0` to follow `#editor.fontSize#`."
+          "markdownDescription": "Font size (px) of the graph and list before zooming; all text scales with it. Set to `0` to follow `#editor.fontSize#`."
         },
         "cin.agent": {
           "type": "string",
@@ -55,7 +55,7 @@
             "Grok CLI (grok -p)"
           ],
           "default": "claude",
-          "description": "Which agent CLI generates the outline"
+          "description": "Which agent CLI writes the explanations"
         },
         "cin.claude.path": {
           "type": "string",
