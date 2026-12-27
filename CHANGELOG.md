@@ -4,6 +4,26 @@ All notable changes to the "cin" extension will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.3.0] - 2026-12-27
+
+### Changed
+
+- Nothing is sent to the agent until you ask. Opening a file only draws its boxes and arrows. Click a box to explain it, or use **Explain all**. Saving an edit no longer calls the agent either.
+- The panel no longer opens by itself. Use the new icon at the top right of the editor, or **cin: Open Graph**. Once closed, it stays closed.
+- "Open Semantic View" is now "Open Graph", and "Clear Outline Cache" is now "Clear Saved Explanations".
+
+### Added
+
+- **cin: Explain This File**, and a **Stop** button while explanations are running.
+- Go methods are grouped under their type.
+- MIT license.
+
+### Fixed
+
+- Calls on lines starting with a pointer, like `*into = Append(…)`, were missed.
+- Interface methods without a body no longer get a box.
+- A `break` out of a loop is drawn as leaving it.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

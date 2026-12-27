@@ -2,7 +2,8 @@
   "name": "cin",
   "displayName": "cin",
   "description": "See the file you're reading as a zoomable graph, with every function explained in plain language",
-  "version": "0.2.0",
+  "version": "0.3.0",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/Arihantawasthi/cin.git"
@@ -17,23 +18,36 @@
   "categories": [
     "Other"
   ],
-  "activationEvents": [
-    "onStartupFinished"
-  ],
+  "activationEvents": [],
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
       {
         "command": "cin.open",
-        "title": "Open Semantic View",
+        "title": "Open Graph",
+        "category": "cin",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "cin.explainFile",
+        "title": "Explain This File",
         "category": "cin"
       },
       {
         "command": "cin.clearCache",
-        "title": "Clear Outline Cache",
+        "title": "Clear Saved Explanations",
         "category": "cin"
       }
     ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "cin.open",
+          "when": "resourceScheme == file",
+          "group": "navigation"
+        }
+      ]
+    },
     "configuration": {
       "title": "cin",
       "properties": {
